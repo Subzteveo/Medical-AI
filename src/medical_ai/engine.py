@@ -55,6 +55,19 @@ def _merge_retrieved(
     retrieved: list[tuple[list[SourceRecord], list[Passage]]], limit: int
 ) -> tuple[list[SourceRecord], list[Passage]]:
     """Interleave per-request results, keep each record once, cap at ``limit`` sources."""
+    snapshots: dict[str, tuple[dict[str, object], dict[str, Passage]]] = {}
+    for part_sources, part_passages in retrieved:
+        for source in part_sources:
+            snapshot = source.model_dump(exclude={
+                "retrieved_at": True,
+                "version_record": {"retrieved_at"},
+                "freshness": {"assessed_at"},
+            })
+            source_passages = {p.passage_id: p for p in part_passages if p.source_id == source.source_id}
+            previous = snapshots.get(source.source_id)
+            if previous is not None and previous != (snapshot, source_passages):
+                raise ValueError("Conflicting source snapshots")
+            snapshots[source.source_id] = (snapshot, source_passages)
     sources: list[SourceRecord] = []
     seen: set[str] = set()
     for rank in range(max((len(part_sources) for part_sources, _ in retrieved), default=0)):
@@ -183,11 +196,11 @@ class EvidenceEngine:
         # planner has already applied the privacy and consequence gates to each.
         retrieval_questions = plan.retrieval_questions or [question]
         digests = [digest]
-        if retrieval_questions != [question]:
-            digests.extend(_digest_query(part) for part in retrieval_questions)
         retrieved: list[tuple[list[SourceRecord], list[Passage]]] = []
         try:
             for part in retrieval_questions:
+                if retrieval_questions != [question]:
+                    digests.append(_digest_query(part))
                 retrieved.append(await connector.search_and_fetch(part, limit=limit))
         except Exception as exc:
             return self._terminal(
@@ -199,6 +212,7 @@ class EvidenceEngine:
                 ),
                 connectors_used=[connector.name],
                 safety_flags=[*plan.safety_flags, f"CONNECTOR_ERROR:{type(exc).__name__}"],
+                retrieval_query_digests=digests,
             )
 
         try:
@@ -214,6 +228,7 @@ class EvidenceEngine:
                 message="Source and passage provenance could not be resolved unambiguously. No claim is shown.",
                 connectors_used=[connector.name],
                 safety_flags=[*plan.safety_flags, "RETRIEVAL_PROVENANCE_REJECTED"],
+                retrieval_query_digests=digests,
             )
 
         if not sources:
@@ -227,6 +242,7 @@ class EvidenceEngine:
                 ),
                 connectors_used=[connector.name],
                 safety_flags=[*plan.safety_flags, "RETRIEVAL_NO_RESULTS"],
+                retrieval_query_digests=digests,
             )
 
         admitted = [s for s in sources if qualify_source(s, plan).admitted]
@@ -251,6 +267,7 @@ class EvidenceEngine:
                 ),
                 connectors_used=[connector.name],
                 safety_flags=[*plan.safety_flags, hazard.value],
+                retrieval_query_digests=digests,
             )
 
         units = extract_evidence(question, admitted, admitted_passages)
@@ -485,6 +502,7 @@ class EvidenceEngine:
             message="Output withheld because its provenance or current authorization could not be verified.",
             connectors_used=trace.connectors_used,
             safety_flags=[*trace.safety_flags, flag],
+            retrieval_query_digests=trace.retrieval_query_digests,
         )
 
     def _terminal(
@@ -496,11 +514,12 @@ class EvidenceEngine:
         message: str,
         connectors_used: list[str] | None = None,
         safety_flags: list[str] | None = None,
+        retrieval_query_digests: list[str] | None = None,
     ) -> EvidenceAnswer:
         trace = ExecutionTrace(
             trace_id=str(uuid.uuid4()),
             query_plan=plan,
-            retrieval_query_digests=[digest],
+            retrieval_query_digests=retrieval_query_digests if retrieval_query_digests is not None else [digest],
             connectors_used=connectors_used or [],
             source_ids=[], evidence_ids=[], candidate_claim_ids=[], verification_results={},
             safety_flags=safety_flags if safety_flags is not None else plan.safety_flags,

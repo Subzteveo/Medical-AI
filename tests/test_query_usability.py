@@ -5,16 +5,19 @@ how an untagged multi-term literature search behaves. Records and expected
 identifiers are fixed by hand; they are synthetic and establish no medical fact.
 """
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from xml.sax.saxutils import escape
 
 import pytest
 
-from conftest import make_engine
+from conftest import FakePubMedConnector, make_engine
 from medical_ai.connectors.pubmed import PubMedConnector
+from medical_ai.engine import _digest_query
 from medical_ai.planner import plan_query
 from medical_ai.retrieval_query import normalize_search_query
-from medical_ai.schemas import AnswerStatus
+from medical_ai.schemas import AnswerStatus, FreshnessState
+from medical_ai.trace_store import SQLiteTraceStore
 
 OWNER_QUESTION = "Sciatica, what are the causes and what are the pain relief and symptom relief medicines?"
 PAGE = Path(__file__).resolve().parents[1] / "src/medical_ai/static/index.html"
@@ -93,6 +96,30 @@ def test_unresolved_reference_is_not_split_into_context_free_parts():
     assert plan_query(question).retrieval_questions == [question]
 
 
+async def test_implicit_topic_is_not_dropped():
+    question = "What are the causes of sciatica and what medicines are studied for pain relief?"
+    connector = ConjunctiveConnector()
+    answer = await make_engine(connector).answer(question)
+    assert answer.trace.query_plan.retrieval_questions == [question]
+    assert len(connector.terms) == 1
+    assert "202" not in {source.record_id for source in answer.sources}
+
+
+@pytest.mark.parametrize("question", [
+    "Sciatica: what medicines relieve pain; systematic reviews only",
+    "Sciatica: what are the causes and what medicines relieve pain; systematic reviews only",
+])
+def test_punctuation_qualifier_is_not_detached(question):
+    assert plan_query(question).retrieval_questions == [question]
+
+
+def test_punctuation_before_interrogative_still_splits():
+    question = "Sciatica: what are the causes; which medicines relieve pain?"
+    assert plan_query(question).retrieval_questions == [
+        "Sciatica: what are the causes", "Sciatica: which medicines relieve pain",
+    ]
+
+
 def test_normalisation_keeps_negation_and_qualifiers():
     term = normalize_search_query("Does paracetamol not reduce sciatica pain and disability in adults without diabetes?")
     assert term == "paracetamol not reduce sciatica pain disability adults without diabetes"
@@ -147,10 +174,88 @@ async def test_failure_of_any_part_is_reported_as_source_unavailable():
     assert "CONNECTOR_ERROR:TimeoutError" in answer.trace.safety_flags
 
 
+@pytest.mark.parametrize("fail_on_call", [1, 2, 3])
+async def test_failure_persists_only_attempted_query_digests(tmp_path, fail_on_call):
+    connector = ConjunctiveConnector(fail_on_call=fail_on_call)
+    store = SQLiteTraceStore(tmp_path / "traces.sqlite")
+    question = "Sciatica: what are the causes and what are the symptoms and what are the medicines?"
+    answer = await make_engine(connector, trace_store=store).answer(question)
+    expected = [_digest_query(question)] + [
+        _digest_query(part) for part in answer.trace.query_plan.retrieval_questions[:fail_on_call]
+    ]
+    assert answer.status == AnswerStatus.SOURCE_UNAVAILABLE
+    assert answer.trace.retrieval_query_digests == expected
+    saved = store.get(answer.trace.trace_id)
+    assert saved["retrieval_query_digests"] == expected
+    assert question not in str(saved)
+
+
+@pytest.mark.parametrize("mutation", ["retraction", "version", "passage"])
+async def test_conflicting_duplicate_snapshots_are_rejected(mutation):
+    class ConflictingConnector(FakePubMedConnector):
+        async def search_and_fetch(self, query, limit=5):
+            source = self.sources[0].model_copy(deep=True)
+            passage = self.passages[0].model_copy(deep=True)
+            if self.called:
+                if mutation == "retraction":
+                    source.freshness.state = FreshnessState.RETRACTED
+                elif mutation == "version":
+                    source.version_record.upstream_version = "different"
+                else:
+                    passage.text = "A different synthetic passage."
+            self.called = True
+            return [source], [passage]
+
+    answer = await make_engine(ConflictingConnector()).answer(OWNER_QUESTION, limit=1)
+    assert answer.status == AnswerStatus.PROVENANCE_INCOMPLETE
+    assert "RETRIEVAL_PROVENANCE_REJECTED" in answer.trace.safety_flags
+    assert not answer.sources and not answer.passages and not answer.claims
+    assert answer.trace.retrieval_query_digests == [
+        _digest_query(OWNER_QUESTION),
+        *map(_digest_query, answer.trace.query_plan.retrieval_questions),
+    ]
+
+
+async def test_identical_duplicate_snapshots_are_accepted():
+    class RefetchedConnector(FakePubMedConnector):
+        async def search_and_fetch(self, query, limit=5):
+            source = self.sources[0].model_copy(deep=True)
+            source.retrieved_at = datetime.now(timezone.utc)
+            source.version_record.retrieved_at = datetime.now(timezone.utc)
+            source.freshness.assessed_at = datetime.now(timezone.utc)
+            return [source], self.passages
+
+    answer = await make_engine(RefetchedConnector()).answer(OWNER_QUESTION)
+    assert "RETRIEVAL_PROVENANCE_REJECTED" not in answer.trace.safety_flags
+
+
+async def test_withheld_output_preserves_attempted_digests(tmp_path):
+    store = SQLiteTraceStore(tmp_path / "traces.sqlite")
+    engine = make_engine(ConjunctiveConnector(), trace_store=store)
+    answer = await engine.answer(OWNER_QUESTION)
+    withheld = engine._withhold_output(answer.trace, AnswerStatus.PROVENANCE_INCOMPLETE, "TEST_HOLD")
+    assert withheld.trace.retrieval_query_digests == answer.trace.retrieval_query_digests
+    assert store.get(withheld.trace.trace_id)["retrieval_query_digests"] == answer.trace.retrieval_query_digests
+
+
+async def test_evidence_hold_preserves_attempted_digests(monkeypatch):
+    monkeypatch.setattr("medical_ai.engine.explicit_evidence_hold", lambda *args: AnswerStatus.EVIDENCE_CONFLICTING)
+    answer = await make_engine(ConjunctiveConnector()).answer(OWNER_QUESTION)
+    assert answer.status == AnswerStatus.EVIDENCE_CONFLICTING
+    assert answer.trace.retrieval_query_digests == [
+        _digest_query(OWNER_QUESTION),
+        *map(_digest_query, answer.trace.query_plan.retrieval_questions),
+    ]
+
+
 async def test_zero_results_are_distinguished_from_unsupported_evidence():
     answer = await make_engine(ConjunctiveConnector(visible=())).answer(OWNER_QUESTION)
     assert answer.status == AnswerStatus.EVIDENCE_INSUFFICIENT
     assert "RETRIEVAL_NO_RESULTS" in answer.trace.safety_flags
+    assert answer.trace.retrieval_query_digests == [
+        _digest_query(OWNER_QUESTION),
+        *map(_digest_query, answer.trace.query_plan.retrieval_questions),
+    ]
     unmatched = await make_engine(ConjunctiveConnector()).answer("What are the causes of condition Z?")
     assert unmatched.status == AnswerStatus.EVIDENCE_INSUFFICIENT
     assert "RETRIEVAL_NO_RESULTS" in unmatched.trace.safety_flags

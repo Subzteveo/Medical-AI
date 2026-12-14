@@ -71,6 +71,16 @@ async function run() {
     assert.ok(document.getElementById('boundaries').textContent.includes('Study quality not assessed'), `${name}: missing study-quality limitation`);
     assert.ok(document.getElementById('boundaries').textContent.includes('Australian medicine rules not checked'), `${name}: missing source limitation`);
   }
+  payload = structuredClone(fixtures.insufficient);
+  payload.status = payload.trace.final_status = 'SOURCE_UNAVAILABLE';
+  payload.trace.connectors_used = ['pubmed-eutils'];
+  payload.trace.query_plan.retrieval_questions = ['first planned search', 'second planned search', 'third planned search'];
+  payload.trace.safety_flags = ['RETRIEVAL_PARTS_TRUNCATED'];
+  document.getElementById('query-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(document.getElementById('trace').textContent.includes('Planned searches (not all may have been attempted)'));
+  assert.ok(document.getElementById('trace').textContent.includes('Only the first parts of this question were planned for search'));
+  assert.equal(document.getElementById('trace').textContent.includes('What we searched for'), false);
   payload = structuredClone(supportedFixture);
   delete payload.claims[0].evidence_certainty;
   delete payload.sources[0].version;

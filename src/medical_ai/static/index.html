@@ -472,11 +472,14 @@ form.addEventListener('submit', async (event) => {
       appendText(trace, 'p', 'Where we looked: ' + ([...searched].join(', ') || 'No source available'));
       const asked = data.trace.query_plan?.retrieval_questions;
       if (searched.size && Array.isArray(asked) && asked.length && asked.every(part => typeof part === 'string')) {
-        appendText(trace, 'p', 'What we searched for:');
+        const unavailable = data.status === 'SOURCE_UNAVAILABLE';
+        appendText(trace, 'p', unavailable ? 'Planned searches (not all may have been attempted):' : 'What we searched for:');
         const parts = appendText(trace, 'ul', '');
         asked.forEach(part => appendText(parts, 'li', part));
         if (data.trace.safety_flags?.includes('RETRIEVAL_PARTS_TRUNCATED'))
-          appendText(trace, 'p', 'Only the first parts of this question were searched. Ask the remaining parts separately.');
+          appendText(trace, 'p', unavailable
+            ? 'Only the first parts of this question were planned for search. Ask the remaining parts separately.'
+            : 'Only the first parts of this question were searched. Ask the remaining parts separately.');
       }
       appendText(trace, 'p', 'These checks happened when the search ran. They do not confirm that every study is reliable or current.');
     } else {

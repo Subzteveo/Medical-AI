@@ -16,8 +16,8 @@ MAX_RETRIEVAL_PARTS = 3
 
 _INTERROGATIVE = r"(?:what|which|how|why|when|where|who|is|are|does|do|can)\b"
 _TOPIC_PREFIX = re.compile(rf"^\s*(?!{_INTERROGATIVE})([^,:;?]{{2,80}}?)\s*[,:;]\s+(?={_INTERROGATIVE})", re.I)
-_PART_BREAK = re.compile(rf"\s*[?;]\s+|,?\s+and\s+(?={_INTERROGATIVE})", re.I)
-_UNRESOLVED_REFERENCE = re.compile(r"\b(?:it|its|this|that|they|them|their|these|those)\b", re.I)
+_PART_BREAK = re.compile(rf"(?:\s*[?;]\s+|,?\s+and\s+)(?={_INTERROGATIVE})", re.I)
+_PUNCTUATION_QUALIFIER = re.compile(rf"[?;]\s+(?!{_INTERROGATIVE})\S", re.I)
 
 
 def normalize_search_query(question: str) -> str:
@@ -30,20 +30,20 @@ def normalize_search_query(question: str) -> str:
 def decompose_retrieval_questions(question: str) -> tuple[list[str], bool]:
     """Split an explicitly multi-part question into focused retrieval requests.
 
-    Purely textual and bounded. Each part keeps the stated leading topic; a part
-    whose subject would be lost (no leading topic and a dangling reference) keeps
-    the question whole. Returns the parts and whether the ceiling dropped any.
+    Purely textual and bounded. Each part keeps the stated leading topic; without
+    one the question stays whole. Returns the parts and whether the ceiling dropped any.
     Callers must apply every safety gate to the original and to each part.
     """
     topic_match = _TOPIC_PREFIX.match(question)
     topic = topic_match.group(1).strip() if topic_match else None
     body = question[topic_match.end():] if topic_match else question
+    if _PUNCTUATION_QUALIFIER.search(body):
+        return [question], False
     parts = [part.strip(" ?.;,") for part in _PART_BREAK.split(body)]
     parts = list(dict.fromkeys(part for part in parts if part))
     if len(parts) < 2:
         return [question], False
-    if topic is None and any(_UNRESOLVED_REFERENCE.search(part) for part in parts[1:]):
+    if topic is None:
         return [question], False
-    if topic is not None:
-        parts = [f"{topic}: {part}" for part in parts]
+    parts = [f"{topic}: {part}" for part in parts]
     return parts[:MAX_RETRIEVAL_PARTS], len(parts) > MAX_RETRIEVAL_PARTS
