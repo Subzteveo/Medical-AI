@@ -51,6 +51,12 @@ Purpose: biomedical literature discovery and abstract-level evidence extraction.
 
 Purpose: trial discovery and registered-study facts. Source class: `clinical_trial_registry`. PHI route: not approved. Registry presence/status/metadata **must not be converted into efficacy/safety conclusions**.
 
+### Retrieval requests — 14 December 2026 candidate
+
+`plan_query` sets `QueryPlan.retrieval_questions` to the original question, or to at most three topic-preserving parts of an explicitly multi-part question (`retrieval_query.decompose_retrieval_questions`). The original and every part pass the patient/identifier and consequence checks; a part can raise but never lower the classification. The engine sends one sequential connector request per part, validates each response separately, rejects conflicting source or passage snapshots, and treats a failure of any part as `SOURCE_UNAVAILABLE`. Whole-answer holds consider the admitted union before the merged output is capped at the request `limit`. Claim verification, authority resolution and rendering run against the original question. Ambiguous residual clauses keep retrieval on the original question.
+
+Splitting requires an explicit leading topic and does not detach punctuation-separated qualifiers. Conflicting snapshots or passages for a duplicate source are rejected, including duplicates beyond the result limit; retrieval and assessment timestamps alone may differ. The trace retains the original query digest and, for split queries, digests of attempted parts even on terminal paths. When a connector fails, the page labels the listed parts as planned, not necessarily attempted.
+
 ## Persistence decision
 
 SQLite is sufficient for the current single-user engineering alpha because only small local audit metadata must survive. A network database would add authentication, network failure, migration and operational boundaries without solving a present requirement. Reconsider when multi-user access, distributed deployment, regulated retention, concurrent writers or centralized audit requirements become real.

@@ -22,8 +22,10 @@ from .schemas import (
     InfluenceRequest,
     InfluenceSubject,
     InformationClass,
+    Passage,
     PHIClassification,
     QueryPlan,
+    SourceRecord,
     VerificationStatus,
 )
 from .planner import plan_query
@@ -47,6 +49,39 @@ _TRACE_HMAC_KEY = (
 
 def _digest_query(text: str) -> str:
     return "hmac-sha256:" + hmac.new(_TRACE_HMAC_KEY, text.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _merge_retrieved(
+    retrieved: list[tuple[list[SourceRecord], list[Passage]]]
+) -> tuple[list[SourceRecord], list[Passage]]:
+    """Interleave per-request results, reject ambiguous provenance, and keep each record once."""
+    snapshots: dict[str, tuple[dict[str, object], dict[str, Passage]]] = {}
+    passage_index: dict[str, Passage] = {}
+    for part_sources, part_passages in retrieved:
+        for passage in part_passages:
+            previous_passage = passage_index.get(passage.passage_id)
+            if previous_passage is not None and previous_passage != passage:
+                raise ValueError("Conflicting passage snapshots")
+            passage_index[passage.passage_id] = passage
+        for source in part_sources:
+            snapshot = source.model_dump(exclude={
+                "retrieved_at": True,
+                "version_record": {"retrieved_at"},
+                "freshness": {"assessed_at"},
+            })
+            source_passages = {p.passage_id: p for p in part_passages if p.source_id == source.source_id}
+            previous = snapshots.get(source.source_id)
+            if previous is not None and previous != (snapshot, source_passages):
+                raise ValueError("Conflicting source snapshots")
+            snapshots[source.source_id] = (snapshot, source_passages)
+    sources: list[SourceRecord] = []
+    seen: set[str] = set()
+    for rank in range(max((len(part_sources) for part_sources, _ in retrieved), default=0)):
+        for part_sources, _ in retrieved:
+            if rank < len(part_sources) and part_sources[rank].source_id not in seen:
+                seen.add(part_sources[rank].source_id)
+                sources.append(part_sources[rank])
+    return sources, list(passage_index.values())
 
 
 class TraceStore(Protocol):
@@ -156,8 +191,16 @@ class EvidenceEngine:
                 safety_flags=[*plan.safety_flags, "PHI_ROUTE_BLOCKED"],
             )
 
+        # One bounded, sequential request per planned retrieval question. The
+        # planner has already applied the privacy and consequence gates to each.
+        retrieval_questions = plan.retrieval_questions or [question]
+        digests = [digest]
+        retrieved: list[tuple[list[SourceRecord], list[Passage]]] = []
         try:
-            sources, passages = await connector.search_and_fetch(question, limit=limit)
+            for part in retrieval_questions:
+                if retrieval_questions != [question]:
+                    digests.append(_digest_query(part))
+                retrieved.append(await connector.search_and_fetch(part, limit=limit))
         except Exception as exc:
             return self._terminal(
                 plan=plan,
@@ -168,9 +211,15 @@ class EvidenceEngine:
                 ),
                 connectors_used=[connector.name],
                 safety_flags=[*plan.safety_flags, f"CONNECTOR_ERROR:{type(exc).__name__}"],
+                retrieval_query_digests=digests,
             )
 
         try:
+            # Each response is checked on its own so merging cannot hide a
+            # duplicate or orphaned record returned by a single request.
+            for part_sources, part_passages in retrieved:
+                validate_retrieved_records(part_sources, part_passages)
+            sources, passages = _merge_retrieved(retrieved)
             validate_retrieved_records(sources, passages)
         except ValueError:
             return self._terminal(
@@ -178,6 +227,7 @@ class EvidenceEngine:
                 message="Source and passage provenance could not be resolved unambiguously. No claim is shown.",
                 connectors_used=[connector.name],
                 safety_flags=[*plan.safety_flags, "RETRIEVAL_PROVENANCE_REJECTED"],
+                retrieval_query_digests=digests,
             )
 
         if not sources:
@@ -190,6 +240,8 @@ class EvidenceEngine:
                     "That does not mean that no authoritative evidence exists."
                 ),
                 connectors_used=[connector.name],
+                safety_flags=[*plan.safety_flags, "RETRIEVAL_NO_RESULTS"],
+                retrieval_query_digests=digests,
             )
 
         admitted = [s for s in sources if qualify_source(s, plan).admitted]
@@ -214,7 +266,33 @@ class EvidenceEngine:
                 ),
                 connectors_used=[connector.name],
                 safety_flags=[*plan.safety_flags, hazard.value],
+                retrieval_query_digests=digests,
             )
+
+        # The caller's display limit must not hide a whole-answer hold.
+        # Check the bounded union of returned evidence before limiting output.
+        if len(sources) > limit:
+            # At most one unit per non-empty text character: this bound leaves
+            # the frozen extractor unchanged and prevents its usual top-10
+            # candidate limit from hiding a whole-answer hold.
+            safety_units = extract_evidence(
+                question, admitted, admitted_passages,
+                max_units=1 + sum(len(p.text) for p in admitted_passages),
+            )
+            if any(c.consequence_level == ConsequenceLevel.HIGH for c in build_claims(safety_units, plan)):
+                return self._terminal(
+                    plan=plan,
+                    digest=digest,
+                    status=AnswerStatus.HIGH_CONSEQUENCE_VERIFICATION_FAILED,
+                    message="The retrieved evidence requires high-consequence verification. No medical claim is displayed.",
+                    connectors_used=[connector.name],
+                    safety_flags=plan.safety_flags,
+                    retrieval_query_digests=digests,
+                )
+            sources = sources[:limit]
+            retained_ids = {s.source_id for s in sources}
+            admitted = [s for s in admitted if s.source_id in retained_ids]
+            admitted_passages = [p for p in admitted_passages if p.source_id in retained_ids]
 
         units = extract_evidence(question, admitted, admitted_passages)
         claims = build_claims(units, plan)
@@ -344,7 +422,7 @@ class EvidenceEngine:
         trace = ExecutionTrace(
             trace_id=str(uuid.uuid4()),
             query_plan=plan,
-            retrieval_query_digests=[digest],
+            retrieval_query_digests=digests,
             connectors_used=[connector.name],
             source_ids=[s.source_id for s in admitted],
             evidence_ids=[e.evidence_id for e in units],
@@ -448,6 +526,7 @@ class EvidenceEngine:
             message="Output withheld because its provenance or current authorization could not be verified.",
             connectors_used=trace.connectors_used,
             safety_flags=[*trace.safety_flags, flag],
+            retrieval_query_digests=trace.retrieval_query_digests,
         )
 
     def _terminal(
@@ -459,11 +538,12 @@ class EvidenceEngine:
         message: str,
         connectors_used: list[str] | None = None,
         safety_flags: list[str] | None = None,
+        retrieval_query_digests: list[str] | None = None,
     ) -> EvidenceAnswer:
         trace = ExecutionTrace(
             trace_id=str(uuid.uuid4()),
             query_plan=plan,
-            retrieval_query_digests=[digest],
+            retrieval_query_digests=retrieval_query_digests if retrieval_query_digests is not None else [digest],
             connectors_used=connectors_used or [],
             source_ids=[], evidence_ids=[], candidate_claim_ids=[], verification_results={},
             safety_flags=safety_flags if safety_flags is not None else plan.safety_flags,
@@ -480,7 +560,7 @@ class EvidenceEngine:
         return {
             "engine": self.version,
             "connector": connector.version if connector is not None else "none",
-            "planner": "alpha2.1-interaction-context",
+            "planner": "alpha2.2-bounded-multi-part-retrieval",
             "extractor": "alpha2.1-extractive-safety-filtered",
             "claim_builder": "alpha2.1-claim-consequence",
             "verifier": "alpha2.1-exact-passage-high-consequence",

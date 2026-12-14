@@ -54,11 +54,33 @@ async function run() {
     payload = fixtures[name];
     document.getElementById('query-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
     await new Promise(resolve => setImmediate(resolve));
+    if (name === 'insufficient') {
+      // The fixture is an empty search: the page must say so, and must fall back to
+      // the generic wording when the engine does not report an empty search.
+      assert.ok(payload.trace.safety_flags.includes('RETRIEVAL_NO_RESULTS'));
+      assert.equal(document.getElementById('state-code').textContent, 'No matching research was found');
+      assert.ok(document.getElementById('answer').textContent.includes('That does not mean no research exists'));
+      assert.ok(document.getElementById('trace').textContent.includes('What we searched for'));
+      payload = structuredClone(payload);
+      payload.trace.safety_flags = [];
+      document.getElementById('query-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+      await new Promise(resolve => setImmediate(resolve));
+    }
     assert.equal(document.getElementById('state-code').textContent, ({ ANSWER_SUPPORTED_WITH_QUALIFICATIONS: 'Research found, with important limits', EVIDENCE_INSUFFICIENT: 'Not enough information to answer', HIGH_CONSEQUENCE_VERIFICATION_FAILED: 'We cannot verify this safety-related question', NO_AUTHORITATIVE_SOURCE: 'We could not find a suitable source' })[payload.status]);
     assert.equal(document.querySelectorAll('.passport').length, 0);
     assert.ok(document.getElementById('boundaries').textContent.includes('Study quality not assessed'), `${name}: missing study-quality limitation`);
     assert.ok(document.getElementById('boundaries').textContent.includes('Australian medicine rules not checked'), `${name}: missing source limitation`);
   }
+  payload = structuredClone(fixtures.insufficient);
+  payload.status = payload.trace.final_status = 'SOURCE_UNAVAILABLE';
+  payload.trace.connectors_used = ['pubmed-eutils'];
+  payload.trace.query_plan.retrieval_questions = ['first planned search', 'second planned search', 'third planned search'];
+  payload.trace.safety_flags = ['RETRIEVAL_PARTS_TRUNCATED'];
+  document.getElementById('query-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(document.getElementById('trace').textContent.includes('Planned searches (not all may have been attempted)'));
+  assert.ok(document.getElementById('trace').textContent.includes('Only the first parts of this question were planned for search'));
+  assert.equal(document.getElementById('trace').textContent.includes('What we searched for'), false);
   payload = structuredClone(supportedFixture);
   delete payload.claims[0].evidence_certainty;
   delete payload.sources[0].version;

@@ -141,7 +141,7 @@ async function run() {
       await desktop.locator('#question').fill('boundary ' + name);
       await desktop.locator('#submit').click();
       await desktop.waitForFunction(() => !document.getElementById('submit').disabled);
-      assert.equal(await desktop.locator('#state-code').innerText(), ({ EVIDENCE_INSUFFICIENT: 'Not enough information to answer', HIGH_CONSEQUENCE_VERIFICATION_FAILED: 'We cannot verify this safety-related question', NO_AUTHORITATIVE_SOURCE: 'We could not find a suitable source' })[fixtures[name].status]);
+      assert.equal(await desktop.locator('#state-code').innerText(), ({ EVIDENCE_INSUFFICIENT: fixtures[name].trace.safety_flags.includes('RETRIEVAL_NO_RESULTS') ? 'No matching research was found' : 'Not enough information to answer', HIGH_CONSEQUENCE_VERIFICATION_FAILED: 'We cannot verify this safety-related question', NO_AUTHORITATIVE_SOURCE: 'We could not find a suitable source' })[fixtures[name].status]);
       assert.match(await desktop.locator('#boundaries').innerText(), /Study quality not assessed/i);
       assert.match(await desktop.locator('#boundaries').innerText(), /Australian medicine rules not checked/i);
     }

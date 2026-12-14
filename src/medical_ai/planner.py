@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 
 from .policy_loader import consequence_policy
+from .retrieval_query import decompose_retrieval_questions
 from .schemas import ConsequenceLevel, QueryPlan
 
 
@@ -168,8 +169,17 @@ def is_patient_specific_or_identifying(text: str) -> bool:
 
 def plan_query(question: str, user_mode: str = "clinician", jurisdiction: str = "AU") -> QueryPlan:
     consequence_level, matched = classify_consequence(question)
-    high = consequence_level == ConsequenceLevel.HIGH
     patient_specific = is_patient_specific_or_identifying(question)
+    retrieval_questions, truncated = decompose_retrieval_questions(question)
+    # Derived requests are re-gated: a part can only add restrictions, never
+    # lower the classification of the question it came from.
+    for part in retrieval_questions:
+        part_level, part_matched = classify_consequence(part)
+        if part_level == ConsequenceLevel.HIGH:
+            consequence_level = ConsequenceLevel.HIGH
+            matched.extend(name for name in part_matched if name not in matched)
+        patient_specific = patient_specific or is_patient_specific_or_identifying(part)
+    high = consequence_level == ConsequenceLevel.HIGH
     regulatory = bool(REGULATORY_CUES.search(question))
     trial_query = bool(TRIAL_DISCOVERY_CUES.search(question))
 
@@ -191,6 +201,8 @@ def plan_query(question: str, user_mode: str = "clinician", jurisdiction: str = 
         safety_flags.append("REGULATORY_SOURCE_REQUIRED")
     if trial_query:
         safety_flags.append("TRIAL_REGISTRY_DISCOVERY_ONLY")
+    if truncated:
+        safety_flags.append("RETRIEVAL_PARTS_TRUNCATED")
 
     return QueryPlan(
         intent=intent,
@@ -203,7 +215,7 @@ def plan_query(question: str, user_mode: str = "clinician", jurisdiction: str = 
         temporal_sensitivity="high" if regulatory or trial_query else "moderate",
         consequence_level=consequence_level,
         required_source_classes=required,
-        retrieval_questions=[question],
+        retrieval_questions=retrieval_questions,
         required_second_pass=high,
         safety_flags=safety_flags,
     )
