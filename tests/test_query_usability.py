@@ -278,3 +278,42 @@ def test_interface_names_an_empty_search_instead_of_blaming_the_question():
     assert "RETRIEVAL_NO_RESULTS" in html
     assert "No matching research was found" in html
     assert "What we searched for" in html
+
+
+@pytest.mark.parametrize("separator", [", ", ". "])
+def test_ambiguous_review_qualifier_keeps_the_question_whole(separator):
+    question = f"Condition A: what are the causes and what are the outcomes{separator}systematic reviews only"
+    assert plan_query(question).retrieval_questions == [question]
+
+
+async def test_display_cap_preserves_the_existing_high_consequence_hold():
+    connector = ConjunctiveConnector(visible=("101", "105"))
+    answer = await make_engine(connector).answer(OWNER_QUESTION, limit=1)
+    assert answer.status == AnswerStatus.HIGH_CONSEQUENCE_VERIFICATION_FAILED
+    assert not answer.claims and not answer.sources and not answer.passages
+
+
+async def test_display_cap_does_not_narrow_the_evidence_assessed(monkeypatch):
+    def assess(_question, sources, _passages):
+        assert {source.record_id for source in sources} == {"101", "103"}
+        return AnswerStatus.EVIDENCE_CONFLICTING
+
+    monkeypatch.setattr("medical_ai.engine.explicit_evidence_hold", assess)
+    answer = await make_engine(ConjunctiveConnector()).answer(OWNER_QUESTION, limit=1)
+    assert answer.status == AnswerStatus.EVIDENCE_CONFLICTING
+    assert not answer.claims
+
+
+async def test_distinct_records_require_distinct_passage_ids():
+    class AmbiguousConnector(ConjunctiveConnector):
+        async def search_and_fetch(self, query, limit=5):
+            sources, passages = await super().search_and_fetch(query, limit)
+            if len(self.terms) == 1:
+                self.first_id = passages[0].passage_id
+            else:
+                passages[0].passage_id = self.first_id
+            return sources, passages
+
+    answer = await make_engine(AmbiguousConnector()).answer(OWNER_QUESTION, limit=1)
+    assert answer.status == AnswerStatus.PROVENANCE_INCOMPLETE
+    assert not answer.claims and not answer.sources

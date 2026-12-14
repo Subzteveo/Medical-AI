@@ -52,11 +52,17 @@ def _digest_query(text: str) -> str:
 
 
 def _merge_retrieved(
-    retrieved: list[tuple[list[SourceRecord], list[Passage]]], limit: int
+    retrieved: list[tuple[list[SourceRecord], list[Passage]]]
 ) -> tuple[list[SourceRecord], list[Passage]]:
-    """Interleave per-request results, keep each record once, cap at ``limit`` sources."""
+    """Interleave per-request results, reject ambiguous provenance, and keep each record once."""
     snapshots: dict[str, tuple[dict[str, object], dict[str, Passage]]] = {}
+    passage_index: dict[str, Passage] = {}
     for part_sources, part_passages in retrieved:
+        for passage in part_passages:
+            previous_passage = passage_index.get(passage.passage_id)
+            if previous_passage is not None and previous_passage != passage:
+                raise ValueError("Conflicting passage snapshots")
+            passage_index[passage.passage_id] = passage
         for source in part_sources:
             snapshot = source.model_dump(exclude={
                 "retrieved_at": True,
@@ -72,17 +78,10 @@ def _merge_retrieved(
     seen: set[str] = set()
     for rank in range(max((len(part_sources) for part_sources, _ in retrieved), default=0)):
         for part_sources, _ in retrieved:
-            if rank < len(part_sources) and part_sources[rank].source_id not in seen and len(sources) < limit:
+            if rank < len(part_sources) and part_sources[rank].source_id not in seen:
                 seen.add(part_sources[rank].source_id)
                 sources.append(part_sources[rank])
-    passages: list[Passage] = []
-    seen_passages: set[str] = set()
-    for _, part_passages in retrieved:
-        for passage in part_passages:
-            if passage.source_id in seen and passage.passage_id not in seen_passages:
-                seen_passages.add(passage.passage_id)
-                passages.append(passage)
-    return sources, passages
+    return sources, list(passage_index.values())
 
 
 class TraceStore(Protocol):
@@ -220,7 +219,7 @@ class EvidenceEngine:
             # duplicate or orphaned record returned by a single request.
             for part_sources, part_passages in retrieved:
                 validate_retrieved_records(part_sources, part_passages)
-            sources, passages = _merge_retrieved(retrieved, limit)
+            sources, passages = _merge_retrieved(retrieved)
             validate_retrieved_records(sources, passages)
         except ValueError:
             return self._terminal(
@@ -269,6 +268,31 @@ class EvidenceEngine:
                 safety_flags=[*plan.safety_flags, hazard.value],
                 retrieval_query_digests=digests,
             )
+
+        # The caller's display limit must not hide a whole-answer hold.
+        # Check the bounded union of returned evidence before limiting output.
+        if len(sources) > limit:
+            # At most one unit per non-empty text character: this bound leaves
+            # the frozen extractor unchanged and prevents its usual top-10
+            # candidate limit from hiding a whole-answer hold.
+            safety_units = extract_evidence(
+                question, admitted, admitted_passages,
+                max_units=1 + sum(len(p.text) for p in admitted_passages),
+            )
+            if any(c.consequence_level == ConsequenceLevel.HIGH for c in build_claims(safety_units, plan)):
+                return self._terminal(
+                    plan=plan,
+                    digest=digest,
+                    status=AnswerStatus.HIGH_CONSEQUENCE_VERIFICATION_FAILED,
+                    message="The retrieved evidence requires high-consequence verification. No medical claim is displayed.",
+                    connectors_used=[connector.name],
+                    safety_flags=plan.safety_flags,
+                    retrieval_query_digests=digests,
+                )
+            sources = sources[:limit]
+            retained_ids = {s.source_id for s in sources}
+            admitted = [s for s in admitted if s.source_id in retained_ids]
+            admitted_passages = [p for p in admitted_passages if p.source_id in retained_ids]
 
         units = extract_evidence(question, admitted, admitted_passages)
         claims = build_claims(units, plan)

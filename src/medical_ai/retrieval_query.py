@@ -17,7 +17,8 @@ MAX_RETRIEVAL_PARTS = 3
 _INTERROGATIVE = r"(?:what|which|how|why|when|where|who|is|are|does|do|can)\b"
 _TOPIC_PREFIX = re.compile(rf"^\s*(?!{_INTERROGATIVE})([^,:;?]{{2,80}}?)\s*[,:;]\s+(?={_INTERROGATIVE})", re.I)
 _PART_BREAK = re.compile(rf"(?:\s*[?;]\s+|,?\s+and\s+)(?={_INTERROGATIVE})", re.I)
-_PUNCTUATION_QUALIFIER = re.compile(rf"[?;]\s+(?!{_INTERROGATIVE})\S", re.I)
+# Do not guess whether a residual clause modifies one part or the whole question.
+_QUALIFIER = re.compile(r"[,.;?!]\s+\S|\b(?:only|excluding|exclude|without|except|restrict(?:ed)? to)\b", re.I)
 
 
 def normalize_search_query(question: str) -> str:
@@ -37,9 +38,10 @@ def decompose_retrieval_questions(question: str) -> tuple[list[str], bool]:
     topic_match = _TOPIC_PREFIX.match(question)
     topic = topic_match.group(1).strip() if topic_match else None
     body = question[topic_match.end():] if topic_match else question
-    if _PUNCTUATION_QUALIFIER.search(body):
+    raw_parts = _PART_BREAK.split(body)
+    if any(_QUALIFIER.search(part) for part in raw_parts):
         return [question], False
-    parts = [part.strip(" ?.;,") for part in _PART_BREAK.split(body)]
+    parts = [part.strip(" ?.;,") for part in raw_parts]
     parts = list(dict.fromkeys(part for part in parts if part))
     if len(parts) < 2:
         return [question], False
