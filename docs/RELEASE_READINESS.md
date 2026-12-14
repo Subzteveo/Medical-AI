@@ -132,6 +132,44 @@ release-approval gates.
 A passing engineering suite may support this access-control delta only. It cannot
 change the current **NO-GO** disposition by itself.
 
+### Repository-wide pre-mortem — 15 December 2026 (Australia/Darwin)
+
+**Failure scenario:** an external pilot opens after green engineering checks and
+participants mistake a clean-looking answer for a complete or clinically
+applicable evidence review. Treat the following as engineering risks and acceptance
+evidence requirements, not as findings of harm, fault-injection results, or release approval.
+
+**Revision boundary:** main `bacf2746a5c116231134cb65f72395a3d343b103`;
+retrieval candidate [PR #68](https://github.com/Subzteveo/Medical-AI/pull/68) at
+[`28281db`](https://github.com/Subzteveo/Medical-AI/commit/28281db6639db32fa991cb68215dc196f5c1c7a9),
+not merged at review. [Deterministic checks](https://github.com/Subzteveo/Medical-AI/actions/runs/49342270456)
+and [visual QA](https://github.com/Subzteveo/Medical-AI/actions/runs/49342270637)
+passed at that candidate head. They are not live-source, hosted-pilot or clinical evidence.
+Use the existing [pre-flight checklist](engineering-excellence/01-preflight.md)
+and [validation evidence register](../project_docs/VALIDATION_AND_EVIDENCE.md) for execution and readback.
+
+| Failure mode | Early warning | Required evidence and stop condition |
+| --- | --- | --- |
+| Retrieval misses a material paper or answers the wrong question | A supported-looking result omits a reviewer-selected source; a trial registration looks like efficacy evidence | Compare baseline and candidate against a pre-scored set of public, general-education questions. Save query translation, returned IDs and ranks, cited passages and withhold reasons. Missing must-find evidence, unsupported claims and source-type mistakes are findings, not successes. |
+| Prohibited information leaves the product or enters operational logs | The data-flow inventory ends at the Australian host rather than covering upstream providers and logging | Review the exact candidate's browser, server, provider, storage and logging flows. In an authorised environment, use synthetic-only inputs to check controls, retention and deletion. Do not admit participants while unexplained outbound or retained data remains. Use the [OAIC cross-border guidance](https://www.oaic.gov.au/privacy/australian-privacy-principles/australian-privacy-principles-guidelines/chapter-8-app-8-cross-border-disclosure-of-personal-information) as a review input, not a compliance finding. |
+| Withdrawn evidence still influences a response after restart or across workers | A local revocation test passes, but durable cross-worker enforcement is unverified | Keep [DES-04](https://github.com/Subzteveo/Medical-AI/issues/53) separate. Require revision-bound persistence, restart, cross-worker and unavailable-state evidence before relying on revocation in a shared environment. The held [PR #66](https://github.com/Subzteveo/Medical-AI/pull/66) is not an accepted control. |
+| The interface or product claims turn education into clinical advice | Users read an extractive result as individual treatment guidance, or marketing promises more than the build allows | Reconcile UI, API, README and proposed notices against [intended use](INTENDED_USE.md). Keep high-consequence output withheld and obtain qualified review of the exact intended purpose before supply. [TGA guidance](https://www.tga.gov.au/resources/guidance/understanding-clinical-decision-support-system-software-regulation) is a review input, not a determination for this product. |
+| A green dashboard masks a different or untested hosted build | Passing checks cannot be tied to the packaged image, effective settings or observed evidence path | Record exact source and artifact identity, verify against the running build where authorised, and demonstrate access, recovery and rollback separately. A green readiness endpoint is not proof that upstream sources work or that a pilot is cleared. |
+
+**Next internal engineering step (not yet run):** review PR #68 at the exact green head,
+then run a small, fixed live PubMed/ClinicalTrials.gov comparison in an authorised
+network-capable environment. Start with eight public questions: two multi-part, two
+single-part, one question with a shared qualifier, one expected empty result, one
+trial-discovery case and one question that requires unavailable authority. Set the
+expected IDs or withhold outcome before execution. Record raw public IDs, evidence
+passages, exact revision and run date; use [PubMed's search guidance](https://pubmed.ncbi.nlm.nih.gov/help/)
+to record the query translation rather than assuming literal matching. This is a
+small diagnostic only, not a substitute for the clinically reviewed release benchmark.
+Do not weaken a gate to improve the answer rate.
+
+**Disposition unchanged:** internal engineering may continue. No external pilot,
+public/commercial release, clinical use or deployment is authorised.
+
 ### Closure rule
 
 Issue #5 remains open. A documentation PR or a green test run cannot close it.
