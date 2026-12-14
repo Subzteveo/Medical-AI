@@ -22,8 +22,10 @@ from .schemas import (
     InfluenceRequest,
     InfluenceSubject,
     InformationClass,
+    Passage,
     PHIClassification,
     QueryPlan,
+    SourceRecord,
     VerificationStatus,
 )
 from .planner import plan_query
@@ -47,6 +49,27 @@ _TRACE_HMAC_KEY = (
 
 def _digest_query(text: str) -> str:
     return "hmac-sha256:" + hmac.new(_TRACE_HMAC_KEY, text.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def _merge_retrieved(
+    retrieved: list[tuple[list[SourceRecord], list[Passage]]], limit: int
+) -> tuple[list[SourceRecord], list[Passage]]:
+    """Interleave per-request results, keep each record once, cap at ``limit`` sources."""
+    sources: list[SourceRecord] = []
+    seen: set[str] = set()
+    for rank in range(max((len(part_sources) for part_sources, _ in retrieved), default=0)):
+        for part_sources, _ in retrieved:
+            if rank < len(part_sources) and part_sources[rank].source_id not in seen and len(sources) < limit:
+                seen.add(part_sources[rank].source_id)
+                sources.append(part_sources[rank])
+    passages: list[Passage] = []
+    seen_passages: set[str] = set()
+    for _, part_passages in retrieved:
+        for passage in part_passages:
+            if passage.source_id in seen and passage.passage_id not in seen_passages:
+                seen_passages.add(passage.passage_id)
+                passages.append(passage)
+    return sources, passages
 
 
 class TraceStore(Protocol):
@@ -156,8 +179,16 @@ class EvidenceEngine:
                 safety_flags=[*plan.safety_flags, "PHI_ROUTE_BLOCKED"],
             )
 
+        # One bounded, sequential request per planned retrieval question. The
+        # planner has already applied the privacy and consequence gates to each.
+        retrieval_questions = plan.retrieval_questions or [question]
+        digests = [digest]
+        if retrieval_questions != [question]:
+            digests.extend(_digest_query(part) for part in retrieval_questions)
+        retrieved: list[tuple[list[SourceRecord], list[Passage]]] = []
         try:
-            sources, passages = await connector.search_and_fetch(question, limit=limit)
+            for part in retrieval_questions:
+                retrieved.append(await connector.search_and_fetch(part, limit=limit))
         except Exception as exc:
             return self._terminal(
                 plan=plan,
@@ -171,6 +202,11 @@ class EvidenceEngine:
             )
 
         try:
+            # Each response is checked on its own so merging cannot hide a
+            # duplicate or orphaned record returned by a single request.
+            for part_sources, part_passages in retrieved:
+                validate_retrieved_records(part_sources, part_passages)
+            sources, passages = _merge_retrieved(retrieved, limit)
             validate_retrieved_records(sources, passages)
         except ValueError:
             return self._terminal(
@@ -190,6 +226,7 @@ class EvidenceEngine:
                     "That does not mean that no authoritative evidence exists."
                 ),
                 connectors_used=[connector.name],
+                safety_flags=[*plan.safety_flags, "RETRIEVAL_NO_RESULTS"],
             )
 
         admitted = [s for s in sources if qualify_source(s, plan).admitted]
@@ -344,7 +381,7 @@ class EvidenceEngine:
         trace = ExecutionTrace(
             trace_id=str(uuid.uuid4()),
             query_plan=plan,
-            retrieval_query_digests=[digest],
+            retrieval_query_digests=digests,
             connectors_used=[connector.name],
             source_ids=[s.source_id for s in admitted],
             evidence_ids=[e.evidence_id for e in units],
@@ -480,7 +517,7 @@ class EvidenceEngine:
         return {
             "engine": self.version,
             "connector": connector.version if connector is not None else "none",
-            "planner": "alpha2.1-interaction-context",
+            "planner": "alpha2.2-bounded-multi-part-retrieval",
             "extractor": "alpha2.1-extractive-safety-filtered",
             "claim_builder": "alpha2.1-claim-consequence",
             "verifier": "alpha2.1-exact-passage-high-consequence",

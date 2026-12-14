@@ -401,10 +401,14 @@ form.addEventListener('submit', async (event) => {
     const data = await response.json();
     const integrity = validateResponse(data);
     const displayStatus = integrity ? data.status : 'PROVENANCE_INCOMPLETE';
-    statusEl.textContent = statusTitles[displayStatus] || 'Search finished';
+    // An empty search is a retrieval outcome, not a shortcoming of the question.
+    const noResults = integrity && data.status === 'EVIDENCE_INSUFFICIENT'
+      && Array.isArray(data.trace.safety_flags) && data.trace.safety_flags.includes('RETRIEVAL_NO_RESULTS');
+    const stateTitle = noResults ? 'No matching research was found' : statusTitles[displayStatus];
+    statusEl.textContent = stateTitle || 'Search finished';
     const state = document.getElementById('state-banner');
     state.hidden = false;
-    document.getElementById('state-code').textContent = statusTitles[displayStatus] || 'No result available';
+    document.getElementById('state-code').textContent = stateTitle || 'No result available';
     state.className = 'state ' + (supportedStates.has(displayStatus) ? '' : 'caution');
     // Render structured verified claims rather than raw Markdown text or untrusted HTML.
     answer.textContent = '';
@@ -423,7 +427,9 @@ form.addEventListener('submit', async (event) => {
         SOURCE_UNAVAILABLE: 'We could not reach the research source. No answer has been made up.',
         INFLUENCE_DENIED: 'The required checks did not permit us to show a finding.'
       };
-      appendText(answer, 'p', descriptions[displayStatus] || 'No supported finding could be shown.');
+      appendText(answer, 'p', noResults
+        ? 'No matching research was found for this search. That does not mean no research exists. Try fewer words, or ask about one topic at a time.'
+        : descriptions[displayStatus] || 'No supported finding could be shown.');
       if (!integrity) appendText(answer, 'p', 'We could not check this result. No finding is shown. You can try the search again.');
     } else {
       const list = document.createElement('ul');
@@ -460,10 +466,18 @@ form.addEventListener('submit', async (event) => {
     renderBoundaries(data, integrity);
     if (integrity) {
       const searched = new Set(data.trace.connectors_used.map(name =>
-        name === 'biomedical_literature' ? 'PubMed' :
-        name === 'clinical_trial_registry' ? 'ClinicalTrials.gov' : 'Other source'
+        name === 'biomedical_literature' || name === 'pubmed-eutils' ? 'PubMed' :
+        name === 'clinical_trial_registry' || name === 'clinicaltrials-gov-v2' ? 'ClinicalTrials.gov' : 'Other source'
       ));
       appendText(trace, 'p', 'Where we looked: ' + ([...searched].join(', ') || 'No source available'));
+      const asked = data.trace.query_plan?.retrieval_questions;
+      if (searched.size && Array.isArray(asked) && asked.length && asked.every(part => typeof part === 'string')) {
+        appendText(trace, 'p', 'What we searched for:');
+        const parts = appendText(trace, 'ul', '');
+        asked.forEach(part => appendText(parts, 'li', part));
+        if (data.trace.safety_flags?.includes('RETRIEVAL_PARTS_TRUNCATED'))
+          appendText(trace, 'p', 'Only the first parts of this question were searched. Ask the remaining parts separately.');
+      }
       appendText(trace, 'p', 'These checks happened when the search ran. They do not confirm that every study is reliable or current.');
     } else {
       appendText(trace, 'p', 'More details are unavailable because this result could not be checked.');

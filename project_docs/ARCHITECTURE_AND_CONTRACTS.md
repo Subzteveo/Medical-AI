@@ -51,6 +51,10 @@ Purpose: biomedical literature discovery and abstract-level evidence extraction.
 
 Purpose: trial discovery and registered-study facts. Source class: `clinical_trial_registry`. PHI route: not approved. Registry presence/status/metadata **must not be converted into efficacy/safety conclusions**.
 
+### Retrieval requests — 14 December 2026 candidate
+
+`plan_query` sets `QueryPlan.retrieval_questions` to the original question, or to at most three topic-preserving parts of an explicitly multi-part question (`retrieval_query.decompose_retrieval_questions`). The original and every part pass the patient/identifier and consequence checks; a part can raise but never lower the classification. The engine sends one sequential connector request per part, validates each response separately, keeps each record once, caps the merged set at the request `limit`, and treats a failure of any part as `SOURCE_UNAVAILABLE`. Extraction, hazard holds, verification, authority resolution and rendering still run once, against the original question.
+
 ## Persistence decision
 
 SQLite is sufficient for the current single-user engineering alpha because only small local audit metadata must survive. A network database would add authentication, network failure, migration and operational boundaries without solving a present requirement. Reconsider when multi-user access, distributed deployment, regulated retention, concurrent writers or centralized audit requirements become real.

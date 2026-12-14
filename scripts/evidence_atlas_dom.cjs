@@ -54,6 +54,18 @@ async function run() {
     payload = fixtures[name];
     document.getElementById('query-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
     await new Promise(resolve => setImmediate(resolve));
+    if (name === 'insufficient') {
+      // The fixture is an empty search: the page must say so, and must fall back to
+      // the generic wording when the engine does not report an empty search.
+      assert.ok(payload.trace.safety_flags.includes('RETRIEVAL_NO_RESULTS'));
+      assert.equal(document.getElementById('state-code').textContent, 'No matching research was found');
+      assert.ok(document.getElementById('answer').textContent.includes('That does not mean no research exists'));
+      assert.ok(document.getElementById('trace').textContent.includes('What we searched for'));
+      payload = structuredClone(payload);
+      payload.trace.safety_flags = [];
+      document.getElementById('query-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+      await new Promise(resolve => setImmediate(resolve));
+    }
     assert.equal(document.getElementById('state-code').textContent, ({ ANSWER_SUPPORTED_WITH_QUALIFICATIONS: 'Research found, with important limits', EVIDENCE_INSUFFICIENT: 'Not enough information to answer', HIGH_CONSEQUENCE_VERIFICATION_FAILED: 'We cannot verify this safety-related question', NO_AUTHORITATIVE_SOURCE: 'We could not find a suitable source' })[payload.status]);
     assert.equal(document.querySelectorAll('.passport').length, 0);
     assert.ok(document.getElementById('boundaries').textContent.includes('Study quality not assessed'), `${name}: missing study-quality limitation`);
