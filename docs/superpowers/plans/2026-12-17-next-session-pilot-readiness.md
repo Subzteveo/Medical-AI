@@ -58,8 +58,8 @@
 | **D1** | On live sources, 8 of 10 answers were withheld. Keep the whole-answer rule, show checked lower-consequence claims while withholding high-consequence ones individually, or fund a dedicated high-consequence verification path? | Keep it for the first testers, and tell them plainly in the tester guide (Task 5). The other two options change a safety invariant and need intended-purpose review, regression tests and validation. | Nothing in this plan; Task 1's engine report measures the rate |
 | **D2** | Should a trace record be readable only by the participant whose search made it? | Yes (Task 4) | Task 4 |
 | **D3** | Trace retention default? | 90 days, as proposed in C14 | Enabling the purge timer on a host |
-| **C9** | Australian authority kernel | Not in this plan | — |
-| **P5** | Hosting, deployment, invitations, pen test, A3/A4, release | Not in this plan | — |
+| **C9** | Australian authority kernel | Not in this plan | Owner approval |
+| **P5** | Hosting, deployment, invitations, pen test, A3/A4, release | Not in this plan | Owner approval |
 
 ## Review Focus
 
