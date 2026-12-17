@@ -35,6 +35,11 @@ from .trace_store import SQLiteTraceStore
 from .session_store import SessionStoreUnavailable
 from .schemas import EvidenceAnswer
 from .readiness import readiness_checks
+from .security_headers import (
+    app_content_security_policy,
+    baseline_headers,
+    docs_content_security_policy,
+)
 from .settings import SettingsError, load_settings, trace_db_path
 
 VERSION = "0.1.0-alpha2.1-remediation"
@@ -204,6 +209,31 @@ form.addEventListener('submit', async (event) => {
 """
 
 
+def _swagger_page() -> HTMLResponse:
+    return get_swagger_ui_html(
+        openapi_url="/openapi.json",
+        title=f"{app.title} - API docs",
+    )
+
+
+# Computed from the served documents at import, so a page edit can never leave the
+# policy pointing at a stale hash.
+APP_CONTENT_SECURITY_POLICY = app_content_security_policy(
+    (STATIC_DIR / "index.html").read_text(encoding="utf-8"), ACCESS_PAGE
+)
+DOCS_CONTENT_SECURITY_POLICY = docs_content_security_policy(bytes(_swagger_page().body).decode("utf-8"))
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.update(baseline_headers(hsts=_trusted_proxy_count() > 0))
+    response.headers["Content-Security-Policy"] = (
+        DOCS_CONTENT_SECURITY_POLICY if request.scope.get("path") == "/docs" else APP_CONTENT_SECURITY_POLICY
+    )
+    return response
+
+
 class AccessRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     token: str = Field(min_length=20, max_length=512)
@@ -336,10 +366,7 @@ def protected_openapi(_participant=Depends(require_pilot_participant)):
 
 @app.get("/docs", include_in_schema=False)
 def protected_docs(_participant=Depends(require_pilot_participant)):
-    return get_swagger_ui_html(
-        openapi_url="/openapi.json",
-        title=f"{app.title} - API docs",
-    )
+    return _swagger_page()
 
 
 @app.post("/v1/evidence/query", response_model=EvidenceAnswer)

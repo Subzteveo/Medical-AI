@@ -28,6 +28,7 @@ A minimal audit record is written locally after processing. It contains a **keye
 - retracted PubMed records are marked superseded and rejected;
 - ClinicalTrials.gov narrative descriptions are retained for provenance but are not promoted to efficacy/safety claims;
 - packaged policy files are loaded by the runtime rather than existing only as documentation.
+- every response carries browser hardening headers (C5, 17 December 2026, engineering candidate): `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, and a `Content-Security-Policy` of `default-src 'none'` that allows only the workbench's and access page's own inline script and style blocks by SHA-256 hash (computed from the served files at start-up), same-origin `fetch`, and no framing. `Strict-Transport-Security` is sent only when `MEDICAL_AI_TRUSTED_PROXY_COUNT` is above 0, i.e. behind a TLS edge. The authenticated `/docs` page has a separate, relaxed policy for its CDN assets. `tests/test_security_headers.py` and the real-browser check `scripts/evidence_atlas_e2e.cjs` exercise this; no penetration test has been run.
 
 ## Limits
 
