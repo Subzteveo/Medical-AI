@@ -4,7 +4,7 @@
 **Base `main`:** `6035f82dc21362e51f7b16624fe54cce602f9f1d` (PR #69)
 **Branch:** `claude/modest-newton-f2bypr`
 **Recorded:** 17 December 2026
-**Disposition:** **generated + executed + passed locally.** Not verified, not audited, not merged, not deployed. Live-source behaviour is **unproven**. Clinical, privacy and release posture unchanged (**NO-GO**).
+**Disposition:** **generated + executed + passed locally.** Not verified, not audited, not merged, not deployed. A small live-source run was **executed** (10 synthetic questions, §3); live behaviour beyond that sample is **unproven**. Clinical, privacy and release posture unchanged (**NO-GO**).
 
 Engineering evidence only. The head SHA and exact-head CI are read from the pull request, not from this file.
 
@@ -48,21 +48,25 @@ Each feature's tests were written first and seen failing. Highlights:
 - **Launcher, run for real:** `--check`, then a live start where `/health`, sign-in with the printed code, the page and `/v1/answer-states` returned 200, a wrong code returned 401, and the code did not appear in the server log. Non-loopback hosts and a shared existing state folder are refused.
 - **HTTPS edge:** the Caddy 2.10.2 release binary (checksum-verified) formatted, adapted and validated the Caddyfile; `docker compose config` accepted the compose file and refused without the edge settings. With Caddy in front of the real app on plain HTTP: 70 KB body → 413; forged `X-Forwarded-For` did not bypass the sign-in limit (9 failures, then 429); probe cookie, bearer and request-id values stayed out of the access log. This run found that Caddy added `Via: 1.1 Caddy` and logged the issued `Set-Cookie` (masked by Caddy's default); both now removed explicitly, with tests.
 - **Self-review fix:** `/v1/answer-states` did not send `no-store` although the docs said so; fixed with a test.
+- **Live sources, executed (17 December 2026, after the session's network allowed `eutils.ncbi.nlm.nih.gov` and `clinicaltrials.gov`):** 10 synthetic, non-identifying questions through the real engine, real connectors and a throwaway trace store. Both connectors answered (about 1 s each) with no errors. Literature (8 questions): 1 supported answer (insulin function: 5 claims, 5 PubMed records), 7 withheld as `HIGH_CONSEQUENCE_VERIFICATION_FAILED`. Trial registry (2 questions): 1 supported answer (exercise trials in knee osteoarthritis: 10 claims, 5 registry records), 1 withheld. Every withheld answer showed no claim and no source, as designed: one retrieved sentence classed high-consequence withholds the whole answer while the dedicated verification path does not exist. The planner sends a question to the trial registry only when it names clinical trials, studies or a registry.
+- **CI `container-smoke` failure, fixed:** on `1f28e38` the job stopped at `docker compose config` because the new edge makes `MEDICAL_AI_DOMAIN` and `MEDICAL_AI_ACME_EMAIL` required and compose interpolates every service for every command. The operator guide's manual `config`, `build`, `exec` and `logs` commands failed the same way (reproduced locally). Both now pass `--env-file /etc/medical-ai/medical-ai.env`; three regression tests were seen failing first.
 
 ## 4. Local check results (head of branch)
 
 | Check | Result |
 |---|---|
-| `python -m pytest -p no:warnings` | **678 passed** (base 624; +54) |
+| `python -m pytest -p no:warnings` | **681 passed** (base 624; +57) |
 | Type-safety gate (strict Pyright incl. new modules, influence-boundary guard) | passed, 0 errors |
 | `verify_source_checksums.py`, `check_repo_hygiene.py`, `verify_package_policies.py` | passed |
 | Alpha3 harness | ran; 4/4 required passed, 2 blocked, 3 unproven (unchanged) |
 | `evidence_atlas_dom.cjs`, `evidence_atlas_visual.cjs`, `evidence_atlas_e2e.cjs` | passed |
 | HawkScan | **blocked**: no `hawk` CLI, no Docker daemon and no `HAWK_API_KEY` in this environment |
+| CI `container-smoke` | failed on `1f28e38` (compose interpolation); fix pushed, result recorded on the pull request |
 
 ## 5. Not done or still gated
 
-- **Live sources unproven.** PubMed and ClinicalTrials.gov were unreachable from the build environment (proxy 403), so every search above used synthetic records.
+- **Most live answers are withheld.** In the live sample 8 of 10 answers were withheld by the high-consequence rule. That is the intended fail-closed behaviour, not a fault, but testers will mostly see "No medical claim is displayed". Changing it (per-claim withholding, a narrower classifier, or a real verification path) changes a safety invariant and needs an owner decision, regression tests and validation.
+- **Live sources beyond the sample are unproven.** The browser and e2e checks above used synthetic records; no repeatable live smoke workflow (C15) exists yet.
 - **No deployment.** No host, image build, certificate issuance or systemd run was exercised; exposing the service and issuing invitations remain owner decisions.
 - **Trace records are not tied to a participant.** Any signed-in participant with a record id can read that non-content record; limiting it needs a trace-store schema change and an owner decision.
 - C9 (Australian authority kernel), C13 (accessibility automation), C14 (backup and retention), C15 (live-source smoke), independent security testing, screen-reader testing and clinical, privacy or regulatory review are not covered.
