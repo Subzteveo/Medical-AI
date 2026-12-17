@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import threading
 import time
 import uuid
 from functools import lru_cache
@@ -18,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .access import (
     SESSION_COOKIE_NAME,
     AccessConfigurationError,
+    PilotParticipant,
     authenticate_invite_token,
     create_session_token,
     revoke_session_token,
@@ -34,13 +36,14 @@ from .authority_resolver import AuthorityResolver
 from .trace_store import SQLiteTraceStore
 from .session_store import SessionStoreUnavailable
 from .schemas import EvidenceAnswer
+from .ratelimit import RateLimitPolicy, TokenBucketLimiter, client_ip_key, participant_key
 from .readiness import readiness_checks
 from .security_headers import (
     app_content_security_policy,
     baseline_headers,
     docs_content_security_policy,
 )
-from .settings import SettingsError, load_settings, trace_db_path
+from .settings import RateLimitSettings, SettingsError, load_settings, trace_db_path
 
 VERSION = "0.1.0-alpha2.1-remediation"
 STATIC_DIR = Path(__file__).parent / "static"
@@ -194,7 +197,9 @@ form.addEventListener('submit', async (event) => {
       body: JSON.stringify({token})
     });
     if (!response.ok) {
-      statusEl.textContent = response.status === 401 ? 'Invitation not accepted.' : 'Access is unavailable right now.';
+      statusEl.textContent = response.status === 401 ? 'Invitation not accepted.'
+        : response.status === 429 ? 'Too many attempts. Wait a minute, then try again.'
+        : 'Access is unavailable right now.';
       return;
     }
     document.getElementById('pilot-token').value = '';
@@ -247,6 +252,69 @@ class QueryRequest(BaseModel):
     limit: int = Field(default=5, ge=1, le=20)
 
 
+_rate_limiters: dict[tuple[str, int, float], TokenBucketLimiter] = {}
+_rate_limiters_lock = threading.Lock()
+# Short sign-in bursts are allowed; queries refill at the configured per-minute rate
+# with a burst of at most ten.
+_QUERY_BURST = 10
+
+
+def _rate_limit_settings() -> RateLimitSettings:
+    try:
+        return load_settings().rate_limits
+    except SettingsError:
+        # A malformed setting must not switch limiting off: use the safe defaults.
+        return RateLimitSettings()
+
+
+def _limiter(name: str, capacity: int, per_minute: int) -> TokenBucketLimiter:
+    key = (name, capacity, per_minute / 60.0)
+    with _rate_limiters_lock:
+        limiter = _rate_limiters.get(key)
+        if limiter is None:
+            limiter = TokenBucketLimiter(RateLimitPolicy(capacity=capacity, refill_per_second=per_minute / 60.0))
+            _rate_limiters[key] = limiter
+        return limiter
+
+
+def reset_rate_limiters() -> None:
+    """Forget all rate-limit state (tests, and operators after a configuration change)."""
+    with _rate_limiters_lock:
+        _rate_limiters.clear()
+
+
+def _enforce(limiter: TokenBucketLimiter, key: str) -> None:
+    decision = limiter.acquire(key)
+    if not decision.allowed:
+        # Constant body: never echo the caller's address, credential or question.
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many requests",
+            headers={"Retry-After": str(decision.retry_after_seconds), "Cache-Control": "no-store"},
+        )
+
+
+def limit_access_attempts(request: Request) -> None:
+    limits = _rate_limit_settings()
+    if limits.enabled:
+        limiter = _limiter("access", limits.access_per_minute, limits.access_per_minute)
+        _enforce(limiter, client_ip_key(request, _trusted_proxy_count()))
+
+
+def rate_limited_participant(
+    request: Request,
+    participant: PilotParticipant = Depends(require_pilot_participant),
+) -> PilotParticipant:
+    # Runs only after authentication succeeds, so an anonymous caller always gets
+    # 401 and can never drain an invited participant's allowance.
+    limits = _rate_limit_settings()
+    if limits.enabled:
+        capacity = min(_QUERY_BURST, limits.query_per_minute)
+        limiter = _limiter("query", capacity, limits.query_per_minute)
+        _enforce(limiter, participant_key(request))
+    return participant
+
+
 @lru_cache(maxsize=1)
 def _shared_influence_controller() -> InfluenceController:
     """Preserve revocation decisions across requests within one API process."""
@@ -286,7 +354,8 @@ def index(request: Request):
 
 
 @app.post("/access/session", include_in_schema=False)
-def create_access_session(req: AccessRequest, response: Response):
+def create_access_session(req: AccessRequest, response: Response, request: Request):
+    limit_access_attempts(request)
     try:
         config = load_access_config()
     except AccessConfigurationError as exc:
@@ -373,7 +442,7 @@ def protected_docs(_participant=Depends(require_pilot_participant)):
 async def query(
     req: QueryRequest,
     response: Response,
-    _participant=Depends(require_pilot_participant),
+    _participant=Depends(rate_limited_participant),
 ):
     response.headers["Cache-Control"] = "no-store"
     engine = build_engine()

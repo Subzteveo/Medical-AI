@@ -42,6 +42,9 @@ def main() -> None:
         "MEDICAL_AI_PILOT_SESSION_SECRET": secrets.token_urlsafe(48),
         "MEDICAL_AI_TRACE_HMAC_KEY": secrets.token_urlsafe(48),
         "MEDICAL_AI_PILOT_COOKIE_SECURE": "false",
+        # One synthetic participant runs every search; keep limiting on, but fast enough
+        # that the scripted walk-through is never throttled.
+        "MEDICAL_AI_RATE_LIMIT_QUERY_PER_MINUTE": "600",
         "MEDICAL_AI_PILOT_SESSION_DB": str(state / "pilot_sessions.sqlite3"),
         "MEDICAL_AI_TRACE_DB": str(state / "medical_ai_traces.sqlite3"),
     })

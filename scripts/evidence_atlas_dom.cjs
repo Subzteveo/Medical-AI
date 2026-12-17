@@ -89,6 +89,15 @@ async function run() {
   assert.equal(document.getElementById('state-code').textContent, ({ ANSWER_SUPPORTED_WITH_QUALIFICATIONS: 'Research found, with important limits', EVIDENCE_INSUFFICIENT: 'Not enough information to answer', HIGH_CONSEQUENCE_VERIFICATION_FAILED: 'We cannot verify this safety-related question', NO_AUTHORITATIVE_SOURCE: 'We could not find a suitable source' })[payload.status]);
   assert.ok(document.querySelector('.passport').textContent.includes('Read the supporting passage'));
   assert.equal(document.querySelector('.passport').textContent.includes('Evidence certainty:'), false);
+  // A rate-limited search explains the wait and leaves the form usable.
+  const okFetch = window.fetch;
+  window.fetch = async () => ({ ok: false, status: 429, json: async () => ({ detail: 'Too many requests' }) });
+  document.getElementById('query-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(document.getElementById('status').textContent.includes('Too many searches. Wait a minute, then try again.'));
+  assert.equal(document.getElementById('submit').disabled, false);
+  assert.equal(document.getElementById('result').hidden, true);
+  window.fetch = okFetch;
   for (const url of unsafeUrls) assert.equal(window.safeSourceUrl(url), null, url);
   for (const url of ['https://pubmed.ncbi.nlm.nih.gov/123/', 'HTTPS://example.org/article?q=a#span', 'https://example.org:8443/']) {
     assert.ok(window.safeSourceUrl(url), 'Permitted HTTPS link rejected');
