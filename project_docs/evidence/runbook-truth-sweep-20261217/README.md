@@ -86,7 +86,7 @@ Calls made while executing the plan:
 
 ## 6. Final whole-branch review and fix pass
 
-One fresh reviewer read the whole branch (`6035f82..7699a7a`, 21 commits, including the work already merged in PR #70) against the plan, the spec, the plan's Review Focus and the ledger rulings. It found **no Critical issue** and could not read another participant's record by any path it tried. Fable was the first choice for the review but needs usage credits this account does not have, so Opus 5.5 reviewed.
+One fresh reviewer read the whole branch (`6035f82..7699a7a`, 21 commits, including the work already merged in PR #70) against the plan, the spec, the plan's Review Focus and the ledger rulings. It found **no Critical issue** and could not read another participant's record by any path it tried. The review ran on the most capable model available to the session.
 
 Fixed in one pass, each with a test seen failing first (suite 762 passed afterwards):
 
