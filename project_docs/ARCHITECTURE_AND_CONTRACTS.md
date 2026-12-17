@@ -63,14 +63,27 @@ SQLite is sufficient for the current single-user engineering alpha because only 
 
 ## API surface
 
-- `GET /` — local browser workbench.
-- `GET /health` — version/status only (liveness).
-- `GET /health/ready` — public readiness: `{status: "ready"|"not_ready", checks: {access_config, session_store, trace_store, policies}}` as booleans; HTTP 503 when any check fails; no paths, secrets or participant data; `Cache-Control: no-store`.
-- `POST /v1/evidence/query` — validated evidence query.
+The complete route list of the application as of the 17 December 2026 candidate. `tests/test_docs_truth.py` fails if a route is added to the application and not named here. "Session" means a valid pilot session cookie from `POST /access/session`.
 
-No public trace lookup endpoint exists in alpha2; exposing stored traces requires an access-control decision first.
+| Route | Needs a session | Purpose |
+|---|---|---|
+| `GET /` | No | Browser workbench; before sign-in it serves only the access page. |
+| `POST /access/session` | No (rate-limited per client address) | Exchange an invitation code, sent in the JSON body, for an HTTP-only session cookie. 401 for an invalid or inactive credential, 429 when rate-limited, 503 when pilot access is not configured. |
+| `POST /access/logout` | No | Revoke the presented session and clear the cookie; `no-store`. |
+| `GET /health` | No | Version and status only (liveness). |
+| `GET /health/ready` | No | Public readiness: `{status: "ready"\|"not_ready", checks: {access_config, session_store, trace_store, policies}}` as booleans; HTTP 503 when any check fails; no paths, secrets or participant data; `Cache-Control: no-store`. |
+| `GET /openapi.json` | Yes | The OpenAPI schema. |
+| `GET /docs` | Yes | Swagger page; loads its assets from third-party hosts (see `docs/PRIVACY_ARCHITECTURE.md`, "Network egress inventory"). |
+| `GET /v1/sources` | Yes | Source directory: the connectors configured in this process and the planned authorities, with their state; `no-store`. |
+| `GET /v1/answer-states` | Yes | Answer-state catalogue: the plain-language headline and next step for each answer state; `no-store`. |
+| `GET /v1/evidence/trace/{trace_id}` | Yes | A trace record, only for the participant whose search made it (see below). |
+| `POST /v1/evidence/query` | Yes (rate-limited per participant) | Validated evidence query. |
 
-**17 December 2026 candidate (C12).** The access rule applied is the one in the build plan's C12 contract: `GET /v1/evidence/trace/{trace_id}` requires a valid pilot session, accepts only a lowercase uuid4, and returns `TraceRecordView` — exactly the 21 non-content keys `SQLiteTraceStore.save` writes (no question, user facts, retrieval questions or passages). Malformed and unknown ids get the same 404 body `{"detail": "Trace not found"}`; every response is `no-store`. Stored traces carry no participant id, so any signed-in participant who has a trace id can read that record; ids are random uuid4 values shown only to the person who ran the search. Whether records must be limited to the participant who created them is an open owner decision before wider sharing; it would need a trace-store schema change. The researcher download on the page is a client-side copy of the checked response plus `exported_at` and `ui_version`; it is offered only when the page's integrity checks pass and is not a signed or authoritative export.
+The earlier statement that no public trace lookup endpoint exists is superseded by the C12 paragraph below: the route exists, is not public, and needs a session.
+
+**17 December 2026 candidate (C12).** The access rule applied is the one in the build plan's C12 contract: `GET /v1/evidence/trace/{trace_id}` requires a valid pilot session, accepts only a lowercase uuid4, and returns `TraceRecordView` — exactly the 21 non-content keys `SQLiteTraceStore.save` writes (no question, user facts, retrieval questions or passages). Malformed and unknown ids get the same 404 body `{"detail": "Trace not found"}`; every response is `no-store`.
+
+**Owner-scoped (17 December 2026 candidate; owner decision D2, closes the open question above).** A trace is readable only by the participant whose search made it. The trace store keeps a keyed digest of the participant id in a new `owner_digest` column (`HMAC-SHA256(MEDICAL_AI_TRACE_HMAC_KEY, "trace-owner:" + participant_id)`; the raw id is never stored). `POST /v1/evidence/query` records the owner right after the answer, and the owner is never replaced. `GET /v1/evidence/trace/{trace_id}` reads through `get_for_owner`: a record that belongs to another participant, a record with no owner (made before this change, or restored from an older backup) and an unknown id all return the identical 404. `TraceRecordView` still has exactly 21 keys and never shows the owner. Limits: ownership follows the participant id, so a rotated credential keeps access; changing `MEDICAL_AI_TRACE_HMAC_KEY` (or starting without it, where a per-process key is used) orphans existing records, which then answer 404; an operator can still read the database file. The researcher download on the page is a client-side copy of the checked response plus `exported_at` and `ui_version`; it is offered only when the page's integrity checks pass and is not a signed or authoritative export.
 
 ### Runtime entry point and settings — 12 November 2026 candidate
 

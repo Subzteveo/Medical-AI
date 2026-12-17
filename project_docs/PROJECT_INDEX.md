@@ -42,6 +42,7 @@ Key document owners:
 - `docs/PILOT_CANDIDATE_ASSESSMENT.md` — frozen source assessment for the proposed invitation-only pilot on 1 November 2026; capabilities, access gaps, primary-source regulatory findings and unresolved approval conditions.
 - `docs/PILOT_OPERATING_BOUNDARY_AND_REVIEW_BRIEF.md` — supplied operator/hosting/participant boundaries, updated candidate and professional review engagement brief.
 - `docs/KNOWN_LIMITATIONS.md` — bounded capability and verification limitations;
+- `project_docs/RUNBOOK.md` — proposed, unproven operator procedures (start and stop, upgrade, roll back, secrets, invitations, incidents, backup drill, allowlist copies); `docs/PILOT_DATA_INVENTORY.md` — the data classes the pilot holds or sends; `docs/TESTER_GUIDE.md` — plain-language guide for invited testers; `docs/PRIVACY_ARCHITECTURE.md` — privacy controls and the network egress inventory;
 - `docs/LICENCE_REGISTER.md` and `docs/SOURCE_MAP.md` — licensing and source mapping;
 - `prompts/` — versioned runtime and worker prompts.
 
@@ -72,6 +73,11 @@ Repository text describes intent unless backed by execution evidence. Preserve t
 ## Application build evidence records
 
 - [Shareable test build: user app and API readiness — 17 December 2026](evidence/user-app-shareable-build-20261217/README.md) — build-plan chunks C5, C6, C7, C10, C11a, C11b and C12, the `medical-ai-try` local launcher and a real-browser check of the app with synthetic sources. Generated + executed + passed locally only; live sources unproven; not verified, merged or deployed.
+- [Live-source smoke — 17 December 2026](evidence/live-source-smoke-20261217/README.md) — build-plan chunk C15: a repeatable, content-free check that PubMed and ClinicalTrials.gov answer synthetic questions, with the first executed run (6 of 6 probes answered; 2 of 6 engine answers supported, 4 withheld by the unchanged high-consequence rule) and a manual-dispatch workflow that has not yet run on GitHub.
+- [Trace retention, backup and restore — 17 December 2026](evidence/trace-retention-20261217/README.md) — build-plan chunk C14: owner-only trace database that refuses symlinks and foreign files, `purge-traces`, `backup` and `restore` commands, and proposed daily purge units for the owner-approved 90-day default; executed on synthetic rows only, nothing run on a host, timer not enabled.
+- [Accessibility automation — 17 December 2026](evidence/accessibility-automation-20261217/README.md) — build-plan chunk C13: axe-core on six states of the real app, a keyboard walkthrough and reflow checks, run against synthetic connectors; no violations found and no app change; no WCAG conformance claim, and real assistive-technology testing remains unproven.
+- [Trace ownership — 17 December 2026](evidence/trace-ownership-20261217/README.md) — owner decision D2: a trace record is readable only by the participant whose search made it (keyed owner digest, identical 404 otherwise); older and restored records answer 404; executed on synthetic participants only.
+- [Runbook, data inventory, tester guide and truth sweep — 17 December 2026](evidence/runbook-truth-sweep-20261217/README.md) — build-plan chunk C16: proposed operator runbook, pilot data inventory and tester guide, a complete API route table, a network egress inventory limited to existing paths and five corrected statements, guarded by 11 documentation checks; nothing run on a host, no timer enabled, release NO-GO.
 
 ## Preserved authority records
 

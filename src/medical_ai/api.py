@@ -35,7 +35,7 @@ from .influence import InfluenceController
 from .answer_states import answer_state_catalogue
 from .api_models import AnswerStateCatalogue, SourceDirectory, TraceRecordView
 from .authority_resolver import AuthorityResolver, mapped_source_classes
-from .trace_store import SQLiteTraceStore
+from .trace_store import SQLiteTraceStore, trace_owner_digest
 from .session_store import SessionStoreUnavailable
 from .source_directory import build_source_directory
 from .schemas import EvidenceAnswer
@@ -459,8 +459,21 @@ _TRACE_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-
 
 
 @app.get("/v1/evidence/trace/{trace_id}", response_model=TraceRecordView)
-def evidence_trace(trace_id: str, response: Response, _participant=Depends(require_pilot_participant)) -> TraceRecordView:
-    stored = SQLiteTraceStore(TRACE_DB).get(trace_id) if _TRACE_ID.fullmatch(trace_id) else None
+def evidence_trace(
+    trace_id: str,
+    response: Response,
+    participant: PilotParticipant = Depends(require_pilot_participant),
+) -> TraceRecordView:
+    # Owner decision D2: a record is readable only by the participant whose search made it. Another
+    # participant's record, a record with no owner (made by an earlier build) and an unknown id all
+    # answer the same 404.
+    stored = (
+        SQLiteTraceStore(TRACE_DB).get_for_owner(
+            trace_id, owner_digest=trace_owner_digest(participant.participant_id)
+        )
+        if _TRACE_ID.fullmatch(trace_id)
+        else None
+    )
     if stored is None:
         raise HTTPException(status_code=404, detail="Trace not found", headers={"Cache-Control": "no-store"})
     response.headers["Cache-Control"] = "no-store"
@@ -471,9 +484,17 @@ def evidence_trace(trace_id: str, response: Response, _participant=Depends(requi
 async def query(
     req: QueryRequest,
     response: Response,
-    _participant=Depends(rate_limited_participant),
+    participant: PilotParticipant = Depends(rate_limited_participant),
 ):
     response.headers["Cache-Control"] = "no-store"
     engine = build_engine()
     answer = await engine.answer(req.question, user_mode=req.user_mode, jurisdiction=req.jurisdiction, limit=req.limit)
-    return engine.revalidate_output(answer)
+    # The trace was saved by the engine without an owner; tie it to this participant (never replaces one).
+    store = SQLiteTraceStore(TRACE_DB)
+    owner = trace_owner_digest(participant.participant_id)
+    store.assign_owner(answer.trace.trace_id, owner)
+    checked = engine.revalidate_output(answer)
+    if checked.trace.trace_id != answer.trace.trace_id:
+        # The fail-closed path saves a second trace under a new id, and that is the id the page shows.
+        store.assign_owner(checked.trace.trace_id, owner)
+    return checked

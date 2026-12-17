@@ -10,6 +10,8 @@ on:
       - scripts/evidence_atlas_visual.cjs
       - scripts/evidence_atlas_dom.cjs
       - scripts/evidence_atlas_e2e.cjs
+      - scripts/evidence_atlas_a11y.cjs
+      - scripts/evidence_atlas_server.cjs
       - tests/e2e_app_server.py
       - tests/conftest.py
       - scripts/provenance_test_cases.cjs
@@ -39,7 +41,7 @@ jobs:
       - name: Install pinned screenshot tooling
         run: |
           mkdir -p /tmp/medical-ai-visual
-          npm install --prefix /tmp/medical-ai-visual --no-save playwright@1.56.1 jsdom@26.1.0
+          npm install --prefix /tmp/medical-ai-visual --no-save playwright@1.56.1 jsdom@26.1.0 axe-core@4.14.1
           /tmp/medical-ai-visual/node_modules/.bin/playwright install chromium
       - name: Capture exact-head UI and exercise interaction guards
         env:
@@ -48,6 +50,10 @@ jobs:
           node scripts/evidence_atlas_dom.cjs
           node scripts/evidence_atlas_visual.cjs
           node scripts/evidence_atlas_e2e.cjs
+      - name: Automated accessibility checks (axe-core, keyboard, reflow)
+        env:
+          NODE_PATH: /tmp/medical-ai-visual/node_modules
+        run: node scripts/evidence_atlas_a11y.cjs
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -56,4 +62,5 @@ jobs:
           path: |
             /tmp/medical-ai-evidence-atlas-screenshots/
             /tmp/medical-ai-evidence-atlas-e2e/
+            /tmp/medical-ai-evidence-atlas-a11y/
           if-no-files-found: warn

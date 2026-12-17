@@ -27,9 +27,11 @@ Application-level identity/access control is implemented in engineering candidat
 - Expiry, revocation and credential ID are rechecked against the current allowlist on
   every protected request. Changing those values therefore invalidates an existing
   session rather than waiting only for cookie expiry.
-- The active participant ID exists in request state for authorization. It is not
-  currently persisted in the medical execution-trace database. That avoids silently
-  expanding audit-data retention before operator/retention decisions are approved.
+- The active participant ID exists in request state for authorization. The raw
+  participant ID is not persisted in the medical execution-trace database. Since
+  17 December 2026 (owner decision D2) a trace stores a keyed digest of the ID of the
+  participant whose search made it, so that only that participant can read the
+  record; see "Trace ownership" below.
 - `/v1/evidence/query`, `/docs` and `/openapi.json` are protected. The root route
   serves only a login shell before authentication. `/health` is intentionally public
   and returns bounded liveness/version metadata. `/health/ready` is also public and returns
@@ -80,3 +82,35 @@ Never logged by application code: query strings, request bodies, questions, answ
 
 The workbench and access page load no third-party assets: their content security policy is `default-src 'none'` with same-origin `fetch` only, so a browser on those pages contacts this server alone (source links open the publisher's site only when the user follows them). The authenticated Swagger page at `/docs` loads its script and styles from `https://cdn.jsdelivr.net` and a favicon from `https://fastapi.tiangolo.com`; opening it discloses the visitor's IP address and user agent to those hosts. This is engineering tooling for invited reviewers, not part of the evidence workflow. Server-side egress (NCBI E-utilities, ClinicalTrials.gov) is unchanged.
 
+## Network egress inventory — 17 December 2026 candidate
+
+Every outbound network path that exists in this build, read from the code and the deployment files. A path that is planned but not built is not listed. The test `tests/test_docs_truth.py` compares this section with the connectors the application is configured with. This is an inspection, not a record of traffic on any host.
+
+| Path | Who contacts it | Destination | What is sent | PHI route |
+|---|---|---|---|---|
+| Literature search, connector `pubmed-eutils` | The server, for each permitted question | `eutils.ncbi.nlm.nih.gov` (NCBI E-utilities) | Search terms taken from the question; the optional `NCBI_EMAIL` contact address and `NCBI_API_KEY`, both read from the environment | Not approved (`phi_approved = false`) |
+| Trial registry search, connector `clinicaltrials-gov-v2` | The server, for each permitted trial question | `clinicaltrials.gov` (API v2) | Search terms taken from the question | Not approved (`phi_approved = false`) |
+| Certificate issuance and renewal | The Caddy edge container | The certificate authority Caddy selects for the domain | The domain name and the contact address in `MEDICAL_AI_ACME_EMAIL`; no question or participant data | Not applicable |
+| Swagger page assets | The participant's browser, only on the authenticated `/docs` page | `cdn.jsdelivr.net`, and a favicon from `fastapi.tiangolo.com` | The visitor's IP address and user agent | Not applicable; engineering tooling, not part of the evidence workflow |
+
+Notes:
+
+- The patient and identifier check runs before either connector is called. It is heuristic: a question it misses is sent to the connector as search terms.
+- The application has no language-model client and no analytics or telemetry client, so no other server-side destination exists.
+- Source links on a result (for example a PubMed record page) open only when the participant follows them; the server does not fetch them.
+- No Australian regulator or subsidy authority is contacted: those adapters are not built (see `docs/SOURCE_MAP.md`).
+- Not covered: egress from the host itself (operating system updates, Docker image pulls, the Docker logging driver) and what the external services keep. `docs/PILOT_DATA_INVENTORY.md` lists the data classes behind these paths.
+
+## Trace store file safety and retention — 17 December 2026 candidate
+
+- The trace database file is created owner-only (0600) in an owner-only directory (0700). An existing file the process owns is tightened to 0600. A symlink, a non-regular file or a file owned by another user is refused and left unchanged, and `/health/ready` then reports `trace_store: false`.
+- Trace records can be deleted by age with `medical-ai-admin purge-traces`. The owner approved 90 days as the default retention. No timer is enabled on any host, so no retention is being enforced anywhere yet.
+- `medical-ai-admin backup` and `restore` copy the trace database only. Pilot sessions and the allowlist are not part of a backup.
+- Limits (unproven): no host has run the purge or a restore; backup storage, encryption and access are undecided; a file system that ignores permission changes would leave the file as it was; this is an engineering control, not a privacy-compliance or records-retention claim.
+
+## Trace ownership — 17 December 2026 candidate
+
+- Owner decision D2 (17 December 2026): a trace record is readable only by the participant whose search made it.
+- The trace store keeps `owner_digest`, a keyed HMAC-SHA256 of the participant id (key `MEDICAL_AI_TRACE_HMAC_KEY`, domain-separated from the query digests). It is a non-content identifier in the same class as the existing query digests. It is never returned by any endpoint. The raw participant id is not stored.
+- Another participant's record, a record with no owner and an unknown id answer the same 404.
+- Limits (unproven): the digest links a participant to their searches for as long as the trace is retained (90 days if the owner enables the purge timer; none is enabled), so it expands the audit data kept per participant; anyone with the database file and the key can recompute it; changing or losing the key orphans old records, which then answer 404; this is an engineering control, not a privacy-compliance claim.

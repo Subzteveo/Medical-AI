@@ -53,3 +53,18 @@ Engineering tooling only. It does not authorize issuing invitations, a pilot or 
 
 The file must be a regular, non-symlinked file readable only by its owner. One operator edits it at a time: concurrent runs are not locked. Enrolment records, consent, identity checks, token delivery and retention are not handled by this tool and remain unresolved operating decisions.
 
+## Trace database retention, backup and restore — 17 December 2026 candidate
+
+Engineering tooling only. It does not authorize a pilot, deployment or enabling any timer.
+
+The owner approved 90 days as the default trace retention. The tooling exists and is tested against synthetic rows; it has not been run on any host, and the purge timer is not enabled anywhere.
+
+| Step | Command | Effect |
+| --- | --- | --- |
+| Purge | `medical-ai-admin purge-traces --trace-db PATH --older-than-days N` | Deletes trace records older than N days (1 to 36500), prints the count, never creates a database. |
+| Back up | `medical-ai-admin backup --trace-db PATH --out PATH` | Consistent owner-only copy of the trace database only. Refuses an existing destination. |
+| Restore | `medical-ai-admin restore --backup PATH --trace-db PATH` | Verifies the backup, writes a new owner-only file. Refuses an existing target. |
+
+Trace records are readable only by the participant whose search made them (owner decision D2, 17 December 2026). The owner is stored as a keyed digest, so a restore needs the same `MEDICAL_AI_TRACE_HMAC_KEY`; with another key, or from a backup made before owners were recorded, restored records answer 404 to everyone.
+
+Scope limits: backups hold the trace database only. Pilot sessions and the invitation allowlist are never copied or restored by this tool. Off-host copies, backup encryption, a backup schedule, who may restore and how long backups are kept are unresolved owner decisions. The app tightens the trace database file to owner-only when it opens it and refuses a symlink, a non-regular file or a file owned by another user. See `deploy/README.md` for the commands and the optional daily purge units.
