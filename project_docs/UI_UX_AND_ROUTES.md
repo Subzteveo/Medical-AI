@@ -69,3 +69,7 @@ Protected by the pilot gate, `Cache-Control: no-store`. Returns an `AnswerStateC
 The page fetches the catalogue once at load. When it arrives, the result banner adds "Next step: …" under the headline; if the fetch fails or the body is malformed, the banner keeps its built-in headline and shows no next step.
 
 Each shown finding now carries a six-row panel built only from the returned response: source authority, region of the evidence (with the region the person asked about), type of evidence, source date status, whether the quoted words matched the source passage, and whether the recorded checks allowed it to be shown. A value the response does not carry reads "Not recorded"; nothing is inferred to fill it.
+
+### Mode-aware ordering (C11b)
+
+The "I am a" choice changes only the order of each finding's panels: a medical student sees the supporting passage first (opened), a health professional sees the evidence dimensions first, and a researcher sees the record identifiers (PubMed ID, trial registration and similar, taken from the source record) first. The findings, sources, limits and state are the same in every mode; a browser check compares the shown findings across all three modes for the same search.

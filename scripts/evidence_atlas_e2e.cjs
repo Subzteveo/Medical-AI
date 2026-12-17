@@ -81,6 +81,7 @@ async function run() {
       await page.click('button[type=submit]');
       await page.waitForSelector('#query-form');
 
+      const claimsByMode = new Map();
       for (const mode of MODES) {
         for (const question of QUESTIONS) {
           const state = await search(page, question.text, mode);
@@ -88,8 +89,13 @@ async function run() {
           // The real /v1/answer-states catalogue supplies the next step for every state.
           const next = (await page.textContent('#state-next')).trim();
           assert.ok(next.startsWith('Next step: '), `${vp.name}/${mode}: no next step for ${question.state}`);
+          const claimTexts = await page.$$eval('#answer .claim-text', nodes => nodes.map(node => node.textContent).sort());
+          const key = question.text;
+          if (!claimsByMode.has(key)) claimsByMode.set(key, claimTexts);
+          assert.deepEqual(claimTexts, claimsByMode.get(key), `${vp.name}/${mode}: findings differ between modes`);
         }
       }
+      assert.ok(claimsByMode.get(QUESTIONS[0].text).length > 0, `${vp.name}: the supported search showed no finding`);
       await search(page, QUESTIONS[0].text, 'clinician');
       const dimensionRows = await page.$$eval('.dimensions dt', nodes => nodes.length);
       assert.ok(dimensionRows >= 6, `${vp.name}: evidence dimensions missing (${dimensionRows} rows)`);

@@ -41,7 +41,7 @@ button[type=submit]{justify-self:start;background:var(--deep);color:white;border
 .infobar{margin-top:16px;background:var(--white);border:1px solid var(--line);padding:21px;border-radius:13px}.infobar code{display:block;color:var(--green);white-space:normal;margin-top:10px;font-size:15px}
 .directory{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.directory article{padding:24px}.directory article p{font-size:14px;color:var(--muted)}.directory small{color:var(--green);text-transform:uppercase;letter-spacing:1px;font-size:11px;font-weight:800}
 .pill{display:inline-block;border:1px solid var(--line);border-radius:70px;padding:5px 10px;font-size:12px;font-weight:800;color:var(--deep)}.pill.planned{background:#fcf3e5;color:#805717}
-.dimensions{display:grid;grid-template-columns:minmax(120px,max-content) 1fr;gap:6px 14px;margin:12px 0;padding:12px 14px;background:var(--soft);border-radius:9px;font-size:13px;white-space:normal}.dimensions dt{font-weight:750;color:var(--deep)}.dimensions dd{margin:0;overflow-wrap:anywhere}#state-next{margin:6px 0 0;font-size:13px}@media(max-width:760px){.dimensions{grid-template-columns:1fr}.dimensions dd{margin-bottom:6px}}
+.dimensions{display:grid;grid-template-columns:minmax(120px,max-content) 1fr;gap:6px 14px;margin:12px 0;padding:12px 14px;background:var(--soft);border-radius:9px;font-size:13px;white-space:normal}.dimensions dt{font-weight:750;color:var(--deep)}.dimensions dd{margin:0;overflow-wrap:anywhere}#state-next{margin:6px 0 0;font-size:13px}.record{margin:12px 0;padding:10px 14px;border:1px solid var(--soft);border-radius:9px;font-size:13px}.record-title{margin:0 0 4px;font-weight:750;color:var(--deep)}.record .meta{margin:2px 0;overflow-wrap:anywhere}@media(max-width:760px){.dimensions{grid-template-columns:1fr}.dimensions dd{margin-bottom:6px}}
 .footer{border-top:1px solid var(--line);padding-top:28px;padding-bottom:40px;color:var(--muted);font-size:12px;display:flex;gap:16px;justify-content:space-between;flex-wrap:wrap}
 @media(max-width:1050px){.diagram{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:760px){.hero{display:block}.quote{margin-top:20px}.layout{grid-template-columns:1fr}.rail{position:static}.row,.rules,.directory,.diagram{grid-template-columns:1fr}.topbar .shell{padding-block:12px}}
@@ -426,6 +426,42 @@ function appendDimensions(parent, claim, data) {
   return list;
 }
 
+// Each mode shows the same findings; only the order of a finding's panels changes.
+const modeSectionOrder = {
+  student: ['passport', 'dimensions', 'record'],
+  clinician: ['dimensions', 'passport', 'record'],
+  researcher: ['record', 'dimensions', 'passport'],
+};
+function sectionOrder(mode) { return modeSectionOrder[mode] || modeSectionOrder.clinician; }
+const identifierLabels = { PMID: 'PubMed ID', PMC: 'PubMed Central ID', DOI: 'DOI', NCT: 'Trial registration' };
+function appendRecord(parent, claim, data) {
+  const box = appendText(parent, 'div', '', 'record');
+  appendText(box, 'p', 'Record identifiers', 'record-title');
+  const sourceMap = new Map(data.sources.map(source => [source.source_id, source]));
+  let shown = 0;
+  for (const sid of claim.source_ids) {
+    const ids = sourceMap.get(sid)?.identifiers;
+    if (!ids || typeof ids !== 'object' || Array.isArray(ids)) continue;
+    for (const [kind, value] of Object.entries(ids)) {
+      if (!/^[A-Za-z]{2,12}$/.test(kind) || typeof value !== 'string' || !value.trim() || value.length > 120) continue;
+      appendText(box, 'p', `${identifierLabels[kind] || kind}: ${value}`, 'meta');
+      shown += 1;
+    }
+  }
+  if (!shown) appendText(box, 'p', 'Not recorded', 'meta');
+  return box;
+}
+function appendClaimSections(item, claim, data, mode) {
+  for (const section of sectionOrder(mode)) {
+    if (section === 'dimensions') appendDimensions(item, claim, data);
+    else if (section === 'record') appendRecord(item, claim, data);
+    else {
+      appendPassport(item, claim, data);
+      if (mode === 'student') item.lastElementChild.open = true;
+    }
+  }
+}
+
 function renderBoundaries(data, integrity) {
   const panel = document.getElementById('boundaries');
   panel.textContent = '';
@@ -523,19 +559,20 @@ form.addEventListener('submit', async (event) => {
       const sourceMap = new Map((data.sources || []).map(s => [s.source_id, s]));
       passedClaims.forEach(claim => {
         const item = document.createElement('li');
+        item.dataset.claimId = claim.claim_id;
         const publication = claim.source_ids.length === 1 ? sourceMap.get(claim.source_ids[0]) : null;
         if (publication?.source_type === 'indexed_biomedical_literature') {
           appendText(item, 'strong', 'From published research: ');
         }
-        item.appendChild(document.createTextNode(claim.claim_text + ' '));
+        appendText(item, 'span', claim.claim_text, 'claim-text');
+        item.appendChild(document.createTextNode(' '));
         (claim.source_ids || []).forEach((sid, idx) => {
           const src = sourceMap.get(sid);
           appendSourceLink(item, src, 'Open original source');
           if (idx < claim.source_ids.length - 1) item.appendChild(document.createTextNode(' '));
         });
         appendText(item, 'p', 'This is quoted from a source, not an assessment of study quality or medical advice.', 'meta');
-        appendDimensions(item, claim, data);
-        appendPassport(item, claim, data);
+        appendClaimSections(item, claim, data, payload.user_mode);
         list.appendChild(item);
       });
       answer.appendChild(list);

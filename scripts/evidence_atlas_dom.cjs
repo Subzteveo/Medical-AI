@@ -101,6 +101,38 @@ async function run() {
   assert.equal(document.getElementById('state-code').textContent, ({ ANSWER_SUPPORTED_WITH_QUALIFICATIONS: 'Research found, with important limits', EVIDENCE_INSUFFICIENT: 'Not enough information to answer', HIGH_CONSEQUENCE_VERIFICATION_FAILED: 'We cannot verify this safety-related question', NO_AUTHORITATIVE_SOURCE: 'We could not find a suitable source' })[payload.status]);
   assert.ok(document.querySelector('.passport').textContent.includes('Read the supporting passage'));
   assert.equal(document.querySelector('.passport').textContent.includes('Evidence certainty:'), false);
+  // Modes change only the order of each finding's panels, never the findings themselves.
+  const byMode = {};
+  for (const mode of ['clinician', 'student', 'researcher']) {
+    payload = structuredClone(supportedFixture);
+    document.getElementById('user-mode').value = mode;
+    document.getElementById('query-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+    await new Promise(resolve => setImmediate(resolve));
+    const items = [...document.querySelectorAll('#answer li[data-claim-id]')];
+    assert.equal(items.length, supportedFixture.claims.length, `${mode}: claim items`);
+    byMode[mode] = {
+      claims: [...document.querySelectorAll('#answer .claim-text')].map(node => node.textContent).sort(),
+      ids: items.map(item => item.dataset.claimId).sort(),
+      passports: document.querySelectorAll('#answer .passport').length,
+      dimensions: document.querySelectorAll('#answer .dimensions').length,
+      records: document.querySelectorAll('#answer .record').length,
+      order: [...items[0].children].map(node => ['passport', 'dimensions', 'record'].find(name => node.classList.contains(name))).filter(Boolean),
+      open: items[0].querySelector('.passport').open,
+      record: items[0].querySelector('.record').textContent,
+    };
+  }
+  for (const mode of ['student', 'researcher']) {
+    for (const key of ['claims', 'ids', 'passports', 'dimensions', 'records', 'record'])
+      assert.deepEqual(byMode[mode][key], byMode.clinician[key], `${mode}: ${key} differs from clinician`);
+  }
+  assert.deepEqual(byMode.clinician.order, ['dimensions', 'passport', 'record']);
+  assert.deepEqual(byMode.student.order, ['passport', 'dimensions', 'record']);
+  assert.deepEqual(byMode.researcher.order, ['record', 'dimensions', 'passport']);
+  assert.equal(byMode.student.open, true);
+  assert.equal(byMode.clinician.open, false);
+  assert.equal(byMode.researcher.open, false);
+  assert.ok(byMode.clinician.record.includes('PubMed ID: 123'), byMode.clinician.record);
+  document.getElementById('user-mode').value = 'clinician';
   // Missing recorded values read "Not recorded", never a guessed value.
   payload = structuredClone(supportedFixture);
   delete payload.sources[0].authority;
