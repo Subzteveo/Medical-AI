@@ -17,9 +17,12 @@
 9. No production PHI posture is claimed.
 10. Query digests are keyed HMACs, but trace storage remains a local engineering mechanism, not an audited production logging system.
 11. A recall@k metric harness exists, but a clinically reviewed retrieval gold set and ≥98% authoritative-source recall target are not established.
-12. Live PubMed/ClinicalTrials execution for this remediation candidate is blocked in the current build environment by outbound DNS/network restrictions and must be rerun elsewhere against the exact artifact.
+12. Live PubMed/ClinicalTrials execution for this remediation candidate is blocked in the current build environment by outbound DNS/network restrictions and must be rerun elsewhere against the exact artifact. *Update, 17 December 2026:* the build environment now reaches both hosts, and a six-question live smoke ran (see item 18). That run is a sample and says nothing about answer correctness.
 13. Static browser semantics and DOM-safe rendering do not establish accessibility conformance or assistive-technology success.
-14. No authentication/multi-user tenancy exists.
+14. No authentication/multi-user tenancy exists. *Update, 17 December 2026:* invitation-only pilot sign-in exists and a trace record is readable only by the participant whose search made it, but there is still no tenancy and no accounts service.
 15. Dependency versions are pinned for the candidate, but a standard build-isolated wheel build is blocked in this environment because build isolation cannot resolve the package index; no-build-isolation succeeds with the provisioned toolchain.
 16. No final TGA classification/exemption determination has been made. Public/commercial distribution remains deferred.
 17. Not for public clinical deployment.
+
+18. **Most live answers are withheld (measured 17 December 2026).** The live smoke sent six synthetic, non-identifying questions through the real engine against PubMed and ClinicalTrials.gov: 2 of 6 gave a supported answer and 4 of 6 were withheld. An earlier unscripted sample the same day was 8 of 10 withheld. Even plain questions were withheld. The cause is the whole-answer high-consequence rule: one retrieved sentence classed as high-consequence withholds the entire answer, including parts unrelated to it, because the independent verification path does not exist. The owner decided on 17 December 2026 to keep that rule unchanged. Expect testers to see withheld answers often; this is the engine failing closed, not a fault in a source. Six questions on one day are a sample, not a rate.
+19. Retention and recovery are proposed, not running. The owner approved 90 days as the default trace retention, but no purge timer is enabled on any host; `purge-traces` deletes by age only and no command deletes a single record; backups are outside the purge and have no schedule; no host has run a backup, restore or upgrade. See `project_docs/RUNBOOK.md` and `docs/PILOT_DATA_INVENTORY.md`.

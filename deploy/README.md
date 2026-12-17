@@ -170,5 +170,6 @@ file shows as `trace_store: false` on `/health/ready`.
 
 Enabling the purge timer on a host, scheduled or off-host backups, encryption of
 backups, accessibility testing with real assistive technology, penetration testing,
-durable session revocation across restarts and any clinical or regulatory approval.
+durable revocation of withdrawn evidence across restarts and workers (that state is in
+process memory; tracked as DES-04) and any clinical or regulatory approval.
 A host set up from this guide has not been security-reviewed.

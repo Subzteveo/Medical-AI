@@ -10,3 +10,5 @@
 | SNOMED CT-AU / AMT | Planned terminology plane | Australian terminology ecosystem | Not implemented |
 
 Alpha2 never substitutes PubMed or ClinicalTrials.gov for an Australian regulatory authority.
+
+> **17 December 2026 live probe (engineering only).** The live-source smoke (`python -m medical_ai.evals.live_source_smoke`, six synthetic, non-identifying questions) reached PubMed through NCBI E-utilities and ClinicalTrials.gov: 6 of 6 probes returned records. This shows that the two sources above answered on that day; it adds no source, changes no authority and says nothing about whether an answer is correct. TGA, PBS and SNOMED CT-AU / AMT remain **Not implemented**, and the Australian-authority kernel is still an owner-gated decision. See `project_docs/evidence/live-source-smoke-20261217/README.md`.
