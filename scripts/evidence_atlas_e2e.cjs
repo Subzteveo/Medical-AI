@@ -9,15 +9,12 @@
  */
 'use strict';
 const assert = require('node:assert/strict');
-const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
 const { chromium } = require('playwright');
+const { startServer } = require('./evidence_atlas_server.cjs');
 
-const ROOT = path.join(__dirname, '..');
 const OUT = process.env.MEDICAL_AI_E2E_OUT || '/tmp/medical-ai-evidence-atlas-e2e';
-const TOKEN = 'e2e-synthetic-invite-' + crypto.randomBytes(18).toString('hex');
 const QUESTIONS = [
   { text: 'What evidence exists about treatment X?', state: 'Research found, with important limits' },
   { text: 'What dose of treatment X should adults take?', state: 'We cannot verify this safety-related question' },
@@ -25,23 +22,6 @@ const QUESTIONS = [
 ];
 const MODES = ['clinician', 'student', 'researcher'];
 const VIEWPORTS = [{ name: 'desktop', width: 1280, height: 900 }, { name: 'mobile', width: 390, height: 844 }];
-
-function startServer() {
-  const python = process.env.PYTHON || 'python';
-  const child = spawn(python, [path.join(ROOT, 'tests/e2e_app_server.py')], {
-    cwd: ROOT, env: { ...process.env, MEDICAL_AI_E2E_TOKEN: TOKEN }, stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let stderr = '';
-  child.stderr.on('data', chunk => { stderr += chunk; });
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('e2e server did not start:\n' + stderr)), 30000);
-    child.stdout.on('data', chunk => {
-      const match = String(chunk).match(/READY (\d+)/);
-      if (match) { clearTimeout(timer); resolve({ child, base: `http://127.0.0.1:${match[1]}` }); }
-    });
-    child.on('exit', code => { clearTimeout(timer); reject(new Error(`e2e server exited ${code}:\n${stderr}`)); });
-  });
-}
 
 async function search(page, question, mode) {
   await page.fill('#question', question);
@@ -54,7 +34,9 @@ async function search(page, question, mode) {
 
 async function run() {
   fs.mkdirSync(OUT, { recursive: true });
-  const { child, base } = await startServer();
+  const server = await startServer();
+  const base = server.url;
+  const TOKEN = server.token;
   const browser = await chromium.launch();
   const problems = [];
   try {
@@ -155,7 +137,7 @@ async function run() {
     }
   } finally {
     await browser.close();
-    child.kill('SIGTERM');
+    await server.stop();
   }
   assert.deepEqual(problems, [], 'Browser problems during end-to-end run');
   console.log(`E2E QA passed: real app, ${VIEWPORTS.length} viewports, ${MODES.length * QUESTIONS.length} searches each, sign-in, tabs, sign-out.`);
