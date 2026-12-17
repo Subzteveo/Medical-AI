@@ -9,6 +9,9 @@ on:
       - src/medical_ai/static/index.html
       - scripts/evidence_atlas_visual.cjs
       - scripts/evidence_atlas_dom.cjs
+      - scripts/evidence_atlas_e2e.cjs
+      - tests/e2e_app_server.py
+      - tests/conftest.py
       - scripts/provenance_test_cases.cjs
       - tests/browser_fixture.py
       - src/medical_ai/**/*.py
@@ -44,10 +47,13 @@ jobs:
         run: |
           node scripts/evidence_atlas_dom.cjs
           node scripts/evidence_atlas_visual.cjs
+          node scripts/evidence_atlas_e2e.cjs
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: evidence-atlas-screenshots-${{ github.event.pull_request.head.sha || github.sha }}
-          path: /tmp/medical-ai-evidence-atlas-screenshots/
+          path: |
+            /tmp/medical-ai-evidence-atlas-screenshots/
+            /tmp/medical-ai-evidence-atlas-e2e/
           if-no-files-found: warn

@@ -228,6 +228,8 @@ def test_env_example_names_are_all_known_settings():
         if name.endswith("_ENV") and isinstance(value, str)
     }
     known |= {"NCBI_EMAIL", "NCBI_API_KEY"}
+    # Read by docker compose for the Caddy edge, not by the application.
+    known |= {"MEDICAL_AI_DOMAIN", "MEDICAL_AI_ACME_EMAIL"}
     unknown = set(_env_example_assignments()) - known
     assert not unknown, f"env example names not read by the application: {sorted(unknown)}"
 
@@ -284,3 +286,132 @@ def test_ci_has_a_container_smoke_job_that_is_independent_of_the_main_job():
     # Synthetic secrets are generated at run time and never written into the workflow.
     assert "openssl rand" in text
     assert "docker compose" in text
+
+
+# ------------------------------------------------------------ TLS edge (C7)
+
+CADDYFILE = ROOT / "deploy" / "Caddyfile"
+SYSTEMD_UNIT = ROOT / "deploy" / "medical-ai.service"
+DEPLOY_README = ROOT / "deploy" / "README.md"
+COMPOSE_ONLY_NAMES = {"MEDICAL_AI_DOMAIN", "MEDICAL_AI_ACME_EMAIL"}
+
+
+def _caddy_lines() -> list[str]:
+    return [line.strip() for line in CADDYFILE.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.strip().startswith("#")]
+
+
+def test_caddyfile_overwrites_forwarded_for_and_sets_request_id():
+    lines = _caddy_lines()
+    assert "reverse_proxy app:8000 {" in lines
+    assert "header_up X-Forwarded-For {http.request.remote.host}" in lines
+    assert "header_up X-Request-ID {http.request.uuid}" in lines
+    # Caddy is the outermost hop: it must not trust forwarded headers from clients.
+    assert not any(line.startswith("trusted_proxies") for line in lines)
+
+
+def test_caddyfile_deletes_cookie_and_authorization_headers():
+    lines = [line.lower() for line in _caddy_lines()]
+    assert "format filter {" in lines
+    for header in ("cookie", "authorization", "x-request-id"):
+        assert f"request>headers>{header} delete" in lines, header
+    assert "request>headers>proxy-authorization delete" in lines
+    # The session cookie being issued must not reach the log either, whatever Caddy's default.
+    assert "resp_headers>set-cookie delete" in lines
+
+
+def test_caddyfile_limits_body_and_sets_hsts_and_hides_server():
+    lines = _caddy_lines()
+    assert "max_size 64KB" in lines
+    assert 'Strict-Transport-Security "max-age=31536000; includeSubDomains"' in lines
+    assert "-Server" in lines
+    assert "-Via" in lines, "Via: 1.1 Caddy would name the server that -Server hides"
+    assert "{$MEDICAL_AI_DOMAIN} {" in lines
+    assert "email {$MEDICAL_AI_ACME_EMAIL}" in lines
+
+
+def test_compose_caddy_pinned_and_only_service_with_ports():
+    document = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    services = document["services"]
+    caddy = services["caddy"]
+    assert re.fullmatch(r"caddy:2\.\d+\.\d+-alpine(@sha256:[0-9a-f]{64})?", caddy["image"]), caddy["image"]
+    assert sorted(caddy["ports"]) == sorted(["80:80", "443:443", "443:443/udp"])
+    assert [name for name, service in services.items() if "ports" in service] == ["caddy"]
+    assert "./Caddyfile:/etc/caddy/Caddyfile:ro" in caddy["volumes"]
+    assert "caddy_data:/data" in caddy["volumes"] and "caddy_config:/config" in caddy["volumes"]
+    assert set(document["volumes"]) >= {"caddy_data", "caddy_config"}
+    environment = caddy["environment"]
+    assert environment["MEDICAL_AI_DOMAIN"].startswith("${MEDICAL_AI_DOMAIN:?")
+    assert environment["MEDICAL_AI_ACME_EMAIL"].startswith("${MEDICAL_AI_ACME_EMAIL:?")
+    assert caddy["depends_on"] == ["app"] or "app" in caddy["depends_on"]
+    assert caddy["cap_drop"] == ["ALL"] and caddy["cap_add"] == ["NET_BIND_SERVICE"]
+    assert "no-new-privileges:true" in caddy["security_opt"]
+    assert "env_file" not in caddy, "the edge must not receive the application's secrets"
+
+
+def test_systemd_unit_invariants():
+    lines = [line.strip() for line in SYSTEMD_UNIT.read_text(encoding="utf-8").splitlines()]
+    for expected in (
+        "Type=oneshot",
+        "RemainAfterExit=yes",
+        "EnvironmentFile=/etc/medical-ai/medical-ai.env",
+        "ExecStartPre=/usr/bin/install -d -o 10001 -g 10001 -m 0700 /var/lib/medical-ai",
+        "After=docker.service network-online.target",
+        "Requires=docker.service",
+        "Wants=network-online.target",
+    ):
+        assert expected in lines, expected
+    start = [line for line in lines if line.startswith("ExecStart=")]
+    stop = [line for line in lines if line.startswith("ExecStop=")]
+    assert len(start) == 1 and "docker compose" in start[0] and start[0].endswith("up -d --remove-orphans")
+    assert len(stop) == 1 and "docker compose" in stop[0] and stop[0].endswith(" down")
+    assert all("-f /opt/medical-ai/deploy/docker-compose.yml" in line for line in start + stop)
+
+
+def test_deploy_readme_states_not_authorised():
+    text = DEPLOY_README.read_text(encoding="utf-8")
+    assert "not authorised" in text.lower()
+    for topic in ("root:root", "0600", "medical-ai-admin", "journalctl", "MEDICAL_AI_TRUSTED_PROXY_COUNT=1"):
+        assert topic in text, topic
+    assert not re.search(r"(HMAC_KEY|SESSION_SECRET)=\S", text)
+
+
+def test_env_example_documents_compose_only_edge_names():
+    values = _env_example_assignments()
+    assert COMPOSE_ONLY_NAMES <= set(values)
+    assert all(values[name] == "" for name in COMPOSE_ONLY_NAMES)
+    text = ENV_EXAMPLE.read_text(encoding="utf-8")
+    assert "MEDICAL_AI_TRUSTED_PROXY_COUNT=1" in text
+
+
+# ------------------------------------------- compose interpolation inputs (C7)
+
+ENV_FILE_FLAG = "--env-file /etc/medical-ai/medical-ai.env"
+
+
+def _required_compose_settings() -> set[str]:
+    return set(re.findall(r"\$\{([A-Z0-9_]+):\?", COMPOSE.read_text(encoding="utf-8")))
+
+
+def test_compose_requires_exactly_the_documented_compose_only_settings():
+    assert _required_compose_settings() == COMPOSE_ONLY_NAMES
+
+
+def test_ci_container_smoke_supplies_every_required_compose_setting():
+    # Compose interpolates every service for every command, so a smoke job that omits a
+    # required edge setting cannot even run `config` or `up app`.
+    smoke = yaml.safe_load(CI_WORKFLOW.read_text(encoding="utf-8"))["jobs"]["container-smoke"]
+    script = "\n".join(step.get("run", "") for step in smoke["steps"])
+    compose_lines = [line for line in script.splitlines() if line.strip().startswith("COMPOSE=")]
+    assert compose_lines and all(ENV_FILE_FLAG in line for line in compose_lines), compose_lines
+    for name in sorted(_required_compose_settings()):
+        assert f'echo "{name}=' in script, name
+
+
+def test_operator_guide_compose_commands_read_the_environment_file():
+    # An invocation is `docker compose` followed by a flag; prose mentions are not commands.
+    commands = [line for line in DEPLOY_README.read_text(encoding="utf-8").splitlines()
+                if re.search(r"docker compose -", line)]
+    assert len(commands) >= 4, commands  # config, build, exec (invite) and logs
+    for line in commands:
+        assert ENV_FILE_FLAG in line, line

@@ -75,3 +75,8 @@ This branch adds conservative input rejection for common email, Australian mobil
 Never logged by application code: query strings, request bodies, questions, answers, cookies, authorization values, invitation tokens, participant identifiers, exception messages or tracebacks. uvicorn's access log stays off. The `httpx` and `httpcore` loggers are held at WARNING because connector requests carry search terms in their URLs.
 
 **Limits (unproven or out of scope):** framework and third-party loggers other than the two above write their own message text, which this change does not audit; reverse-proxy and host logs are not covered until C7; log retention, shipping and access are undecided; no PHI-bearing log has been tested against a real deployment. This is an engineering control, not a privacy-compliance claim.
+
+## Browser egress — 17 December 2026 candidate
+
+The workbench and access page load no third-party assets: their content security policy is `default-src 'none'` with same-origin `fetch` only, so a browser on those pages contacts this server alone (source links open the publisher's site only when the user follows them). The authenticated Swagger page at `/docs` loads its script and styles from `https://cdn.jsdelivr.net` and a favicon from `https://fastapi.tiangolo.com`; opening it discloses the visitor's IP address and user agent to those hosts. This is engineering tooling for invited reviewers, not part of the evidence workflow. Server-side egress (NCBI E-utilities, ClinicalTrials.gov) is unchanged.
+

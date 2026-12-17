@@ -41,7 +41,8 @@ button[type=submit]{justify-self:start;background:var(--deep);color:white;border
 .infobar{margin-top:16px;background:var(--white);border:1px solid var(--line);padding:21px;border-radius:13px}.infobar code{display:block;color:var(--green);white-space:normal;margin-top:10px;font-size:15px}
 .directory{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.directory article{padding:24px}.directory article p{font-size:14px;color:var(--muted)}.directory small{color:var(--green);text-transform:uppercase;letter-spacing:1px;font-size:11px;font-weight:800}
 .pill{display:inline-block;border:1px solid var(--line);border-radius:70px;padding:5px 10px;font-size:12px;font-weight:800;color:var(--deep)}.pill.planned{background:#fcf3e5;color:#805717}
-.footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);font-size:12px;display:flex;gap:16px;justify-content:space-between;flex-wrap:wrap}
+.dimensions{display:grid;grid-template-columns:minmax(120px,max-content) 1fr;gap:6px 14px;margin:12px 0;padding:12px 14px;background:var(--soft);border-radius:9px;font-size:13px;white-space:normal}.dimensions dt{font-weight:750;color:var(--deep)}.dimensions dd{margin:0;overflow-wrap:anywhere}#state-next{margin:6px 0 0;font-size:13px}.record{margin:12px 0;padding:10px 14px;border:1px solid var(--soft);border-radius:9px;font-size:13px}.record-title{margin:0 0 4px;font-weight:750;color:var(--deep)}.record .meta{margin:2px 0;overflow-wrap:anywhere}@media(max-width:760px){.dimensions{grid-template-columns:1fr}.dimensions dd{margin-bottom:6px}}
+.footer{border-top:1px solid var(--line);padding-top:28px;padding-bottom:40px;color:var(--muted);font-size:12px;display:flex;gap:16px;justify-content:space-between;flex-wrap:wrap}
 @media(max-width:1050px){.diagram{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:760px){.hero{display:block}.quote{margin-top:20px}.layout{grid-template-columns:1fr}.rail{position:static}.row,.rules,.directory,.diagram{grid-template-columns:1fr}.topbar .shell{padding-block:12px}}
 @media(max-width:760px){.hero{padding:10px 0 12px}.hero h1{font-size:clamp(30px,9vw,40px);letter-spacing:-1px}.quote{display:none}.view{padding-top:14px}.layout{display:flex;flex-direction:column}.workspace{order:1;width:100%}.rail{order:2;width:100%}.query{padding:16px}textarea{min-height:100px}.topbar .shell{min-height:60px}.topbar .head-actions .chip:first-child{display:none}}
@@ -113,7 +114,7 @@ button[type=submit]{justify-self:start;background:var(--deep);color:white;border
   </div><section id="result" class="results" hidden aria-labelledby="answer-heading">
     <div class="panel">
       <span class="eyebrow">Your result</span><h2 id="answer-heading" tabindex="-1">What we found</h2>
-<div id="state-banner" class="state" hidden><strong id="state-code"></strong></div>
+<div id="state-banner" class="state" hidden><strong id="state-code"></strong><p id="state-next" hidden></p></div>
       <div id="answer" class="answer"></div>
       <div class="notice" role="note" id="use-notice"><strong>For research and learning only.</strong> This tool is in development. It does not diagnose, recommend treatment, or replace professional medical judgement. Always read the original source. It has not been clinically validated, and no Australian medical-device approval or exemption has been established.</div>
     </div>
@@ -126,6 +127,12 @@ button[type=submit]{justify-self:start;background:var(--deep);color:white;border
       <p class="meta">A quote from a study does not prove the study is reliable or suitable for any particular person.</p>
       <div id="boundaries"></div>
     </section>
+    <div id="result-record" class="panel" hidden>
+      <span class="eyebrow">Search record</span>
+      <p id="record-id" class="meta"></p>
+      <p class="meta">The download holds this result exactly as the server returned it, including your search wording. Keep it private if your question mentioned anyone.</p>
+      <button type="button" class="exit" id="export-result">Download this result (JSON)</button>
+    </div>
     <details class="panel">
       <summary>How this search was checked</summary>
       <div id="trace" class="meta"></div>
@@ -148,8 +155,9 @@ button[type=submit]{justify-self:start;background:var(--deep);color:white;border
 <div class="infobar"><strong>What this tool cannot do</strong><p>It does not diagnose, choose treatment, provide emergency help, or confirm that findings apply to a particular person.</p></div>
 </section>
 <section class="view" id="view-directory" role="tabpanel" aria-labelledby="tab-directory" hidden>
-<div class="view-head"><div><span class="eyebrow">Where we search</span><h2>Research sources</h2><p>What you can search now and what is not available yet.</p></div></div>
-<div class="directory">
+<div class="view-head"><div><span class="eyebrow">Where we search</span><h2>Research sources</h2><p>What you can search now and what is not available yet.</p>
+<p class="meta" id="directory-note" hidden>“Searchable now” means the connection is set up and allowed to show findings. It does not check that the source website is reachable at this moment.</p></div></div>
+<div class="directory" id="directory">
 <article><small>Available</small><h3>PubMed</h3><p>Find published medical research and read its abstracts. This does not assess the quality of a study.</p><span class="pill">Available for research</span></article>
 <article><small>Available</small><h3>ClinicalTrials.gov</h3><p>Find registered studies. Registration does not prove that treatment works or is safe.</p><span class="pill">Available for study search</span></article>
 <article><small>Not available yet</small><h3>Australian medicines information</h3><p>This version cannot confirm whether a medicine is approved or subsidised in Australia.</p><span class="pill planned">Not available yet</span></article>
@@ -292,6 +300,41 @@ function setView(name, focus = false) {
     if (active && focus) tab.focus();
   }
   for (const view of names) document.getElementById('view-' + view).hidden = view !== name;
+  if (name === 'directory') loadDirectory();
+}
+const sourceStatusLabels = { live: 'Searchable now', configured_fail_closed: 'Connected, results withheld', not_connected: 'Not available yet' };
+let directoryLoaded = false;
+function validDirectory(data) {
+  const text = value => typeof value === 'string' && value.trim().length > 0;
+  return Boolean(data) && Array.isArray(data.entries) && Array.isArray(data.planned)
+    && data.entries.every(entry => entry && text(entry.display_name) && text(entry.limitation)
+      && Object.hasOwn(sourceStatusLabels, entry.status))
+    && data.planned.every(item => item && text(item.name) && text(item.note));
+}
+function sourceCard(label, title, description, detail, available) {
+  const card = document.createElement('article');
+  appendText(card, 'small', label);
+  appendText(card, 'h3', title);
+  appendText(card, 'p', description);
+  if (detail) appendText(card, 'p', detail, 'meta');
+  appendText(card, 'span', label, available ? 'pill' : 'pill planned');
+  return card;
+}
+async function loadDirectory() {
+  // The built-in cards stay unless the server returns a well-formed directory.
+  if (directoryLoaded) return;
+  try {
+    const response = await fetch('/v1/sources', { credentials: 'same-origin', cache: 'no-store' });
+    if (!response.ok) return;
+    const data = await response.json();
+    if (!validDirectory(data)) return;
+    const cards = data.entries.map(entry => sourceCard(sourceStatusLabels[entry.status], entry.display_name,
+      entry.limitation, 'Where the records come from: ' + displayRegion(entry.jurisdiction), entry.status === 'live'));
+    data.planned.forEach(item => cards.push(sourceCard('Not available yet', item.name, item.note, '', false)));
+    document.getElementById('directory').replaceChildren(...cards);
+    document.getElementById('directory-note').hidden = false;
+    directoryLoaded = true;
+  } catch { /* Keep the built-in description of sources. */ }
 }
 tabs.forEach((tab,i) => {
   tab.addEventListener('click', () => setView(tab.dataset.view));
@@ -342,6 +385,115 @@ function appendPassport(parent, claim, data) {
   }
 }
 
+// Plain-language next steps from the server's answer-state catalogue. The page still
+// works without it: the headline and explanation are built in.
+let answerStateCatalogue = null;
+let renderCount = 0;
+const answerStatesReady = fetch('/v1/answer-states', { credentials: 'same-origin', cache: 'no-store' })
+  .then(response => response.ok ? response.json() : null)
+  .then(data => {
+    if (data && Array.isArray(data.entries) && data.entries.every(entry => entry && typeof entry.status === 'string'
+      && typeof entry.next_action === 'string' && entry.next_action.trim()))
+      answerStateCatalogue = new Map(data.entries.map(entry => [entry.status, entry]));
+  })
+  .catch(() => {});
+async function showNextStep(status, renderId) {
+  const next = document.getElementById('state-next');
+  next.textContent = ''; next.hidden = true;
+  await answerStatesReady;
+  const entry = answerStateCatalogue?.get(status);
+  if (!entry || renderId !== renderCount) return;
+  next.textContent = 'Next step: ' + entry.next_action;
+  next.hidden = false;
+}
+function notRecorded(value) { return typeof value === 'string' && value.trim() ? value : 'Not recorded'; }
+const evidenceTypeLabels = { abstract_passage: 'Passage from a published abstract', abstract_text: 'Text from a published abstract',
+  trial_registry_fact: 'Fact from a study registry record' };
+const freshnessLabels = { CURRENT: 'Recorded as current when searched', UNKNOWN: 'Not known', SUPERSEDED: 'Replaced by a newer version',
+  RETRACTED: 'Retracted', NOT_ASSESSED: 'Not assessed' };
+function appendDimensions(parent, claim, data) {
+  const list = appendText(parent, 'dl', '', 'dimensions');
+  const row = (label, value) => { appendText(list, 'dt', label); appendText(list, 'dd', notRecorded(value)); };
+  const sourceMap = new Map(data.sources.map(source => [source.source_id, source]));
+  const sources = claim.source_ids.map(id => sourceMap.get(id)).filter(Boolean);
+  const authorities = [...new Set(sources.map(source => source.authority).filter(value => typeof value === 'string' && value.trim()))];
+  row('Source authority', authorities.join('; '));
+  const requested = data.trace?.query_plan?.jurisdiction;
+  const region = typeof claim.jurisdiction === 'string' && claim.jurisdiction ? displayRegion(claim.jurisdiction)
+    + (typeof requested === 'string' && requested && requested !== claim.jurisdiction ? ' · you asked about ' + displayRegion(requested) : '') : null;
+  row('Region of the evidence', region);
+  const units = data.evidence_objects.filter(unit => claim.evidence_ids.includes(unit.evidence_id));
+  row('Type of evidence', [...new Set(units.map(unit => evidenceTypeLabels[unit.evidence_type]).filter(Boolean))].join('; '));
+  row('Source date status', freshnessLabels[claim.freshness_status]);
+  row('Quoted words', claim.verification_status === 'PASS' && claim.entailment_status === 'SUPPORTED_EXACT_PASSAGE'
+    ? 'Matched the source passage word for word' : null);
+  const allowed = data.influence_decisions.filter(decision => decision.object_id === claim.claim_id && decision.status === 'ALLOW');
+  row('Display check', allowed.length === 1 ? 'Allowed by the recorded checks' : null);
+  return list;
+}
+
+// Each mode shows the same findings; only the order of a finding's panels changes.
+const modeSectionOrder = {
+  student: ['passport', 'dimensions', 'record'],
+  clinician: ['dimensions', 'passport', 'record'],
+  researcher: ['record', 'dimensions', 'passport'],
+};
+function sectionOrder(mode) { return modeSectionOrder[mode] || modeSectionOrder.clinician; }
+const identifierLabels = { PMID: 'PubMed ID', PMC: 'PubMed Central ID', DOI: 'DOI', NCT: 'Trial registration' };
+function appendRecord(parent, claim, data) {
+  const box = appendText(parent, 'div', '', 'record');
+  appendText(box, 'p', 'Record identifiers', 'record-title');
+  const sourceMap = new Map(data.sources.map(source => [source.source_id, source]));
+  let shown = 0;
+  for (const sid of claim.source_ids) {
+    const ids = sourceMap.get(sid)?.identifiers;
+    if (!ids || typeof ids !== 'object' || Array.isArray(ids)) continue;
+    for (const [kind, value] of Object.entries(ids)) {
+      if (!/^[A-Za-z]{2,12}$/.test(kind) || typeof value !== 'string' || !value.trim() || value.length > 120) continue;
+      appendText(box, 'p', `${identifierLabels[kind] || kind}: ${value}`, 'meta');
+      shown += 1;
+    }
+  }
+  if (!shown) appendText(box, 'p', 'Not recorded', 'meta');
+  return box;
+}
+function appendClaimSections(item, claim, data, mode) {
+  for (const section of sectionOrder(mode)) {
+    if (section === 'dimensions') appendDimensions(item, claim, data);
+    else if (section === 'record') appendRecord(item, claim, data);
+    else {
+      appendPassport(item, claim, data);
+      if (mode === 'student') item.lastElementChild.open = true;
+    }
+  }
+}
+
+// A checked result can be saved as JSON: the response as returned, plus when it was
+// saved and which page version saved it. Unchecked results are never offered.
+const UI_VERSION = 'evidence-atlas-2026-12-17';
+let exportableResult = null;
+function exportPayload(data) { return { ...data, exported_at: new Date().toISOString(), ui_version: UI_VERSION }; }
+function exportFileName(data) {
+  const id = data?.trace?.trace_id;
+  return 'medical-ai-answer-' + (typeof id === 'string' && /^[0-9a-f-]{1,64}$/.test(id) ? id : 'result') + '.json';
+}
+function showResultRecord(data, integrity) {
+  const box = document.getElementById('result-record');
+  exportableResult = integrity ? JSON.parse(JSON.stringify(data)) : null;
+  box.hidden = !exportableResult;
+  document.getElementById('record-id').textContent = exportableResult ? 'Search record: ' + data.trace.trace_id : '';
+}
+document.getElementById('export-result').addEventListener('click', () => {
+  if (!exportableResult) return;
+  const blob = new Blob([JSON.stringify(exportPayload(exportableResult), null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = exportFileName(exportableResult);
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+});
+
 function renderBoundaries(data, integrity) {
   const panel = document.getElementById('boundaries');
   panel.textContent = '';
@@ -384,6 +536,7 @@ form.addEventListener('submit', async (event) => {
   submit.disabled = true;
   statusEl.textContent = 'Searching medical research…';
   result.hidden = true;
+  exportableResult = null;
   answer.textContent = '';
   sources.textContent = '';
   trace.textContent = '';
@@ -397,7 +550,9 @@ form.addEventListener('submit', async (event) => {
     const response = await fetch('/v1/evidence/query', { credentials:'same-origin', cache:'no-store',
       method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(payload)
     });
-    if (!response.ok) throw new Error(response.status === 401 ? 'Your session ended. Please sign in again.' : 'The search could not be completed. Please try again.');
+    if (!response.ok) throw new Error(response.status === 401 ? 'Your session ended. Please sign in again.'
+      : response.status === 429 ? 'Too many searches. Wait a minute, then try again.'
+      : 'The search could not be completed. Please try again.');
     const data = await response.json();
     const integrity = validateResponse(data);
     const displayStatus = integrity ? data.status : 'PROVENANCE_INCOMPLETE';
@@ -410,6 +565,7 @@ form.addEventListener('submit', async (event) => {
     state.hidden = false;
     document.getElementById('state-code').textContent = stateTitle || 'No result available';
     state.className = 'state ' + (supportedStates.has(displayStatus) ? '' : 'caution');
+    showNextStep(displayStatus, ++renderCount);
     // Render structured verified claims rather than raw Markdown text or untrusted HTML.
     answer.textContent = '';
     const passedClaims = integrity && supportedStates.has(data.status) ? data.claims : [];
@@ -436,18 +592,20 @@ form.addEventListener('submit', async (event) => {
       const sourceMap = new Map((data.sources || []).map(s => [s.source_id, s]));
       passedClaims.forEach(claim => {
         const item = document.createElement('li');
+        item.dataset.claimId = claim.claim_id;
         const publication = claim.source_ids.length === 1 ? sourceMap.get(claim.source_ids[0]) : null;
         if (publication?.source_type === 'indexed_biomedical_literature') {
           appendText(item, 'strong', 'From published research: ');
         }
-        item.appendChild(document.createTextNode(claim.claim_text + ' '));
+        appendText(item, 'span', claim.claim_text, 'claim-text');
+        item.appendChild(document.createTextNode(' '));
         (claim.source_ids || []).forEach((sid, idx) => {
           const src = sourceMap.get(sid);
           appendSourceLink(item, src, 'Open original source');
           if (idx < claim.source_ids.length - 1) item.appendChild(document.createTextNode(' '));
         });
         appendText(item, 'p', 'This is quoted from a source, not an assessment of study quality or medical advice.', 'meta');
-        appendPassport(item, claim, data);
+        appendClaimSections(item, claim, data, payload.user_mode);
         list.appendChild(item);
       });
       answer.appendChild(list);
@@ -464,6 +622,7 @@ form.addEventListener('submit', async (event) => {
       });
     }
     renderBoundaries(data, integrity);
+    showResultRecord(data, integrity);
     if (integrity) {
       const searched = new Set(data.trace.connectors_used.map(name =>
         name === 'biomedical_literature' || name === 'pubmed-eutils' ? 'PubMed' :

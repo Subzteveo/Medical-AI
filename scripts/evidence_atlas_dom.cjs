@@ -13,7 +13,7 @@ async function run() {
   virtualConsole.on('jsdomError', error => errors.push(error.message));
   let payload;
   const dom = new JSDOM(html, { url: 'https://fixture.invalid/', runScripts: 'dangerously', virtualConsole,
-    beforeParse(window) { window.fetch = async () => ({ ok: true, json: async () => structuredClone(payload) }); },
+    beforeParse(window) { window.fetch = async url => ({ ok: true, json: async () => structuredClone(url === '/v1/answer-states' ? fixtures.answer_states : payload) }); },
   });
   const { window } = dom, document = window.document;
   for (const name of ['positive', ...Object.keys(mutations)]) {
@@ -40,12 +40,47 @@ async function run() {
         assert.ok(document.getElementById('boundaries').textContent.includes('Study quality not assessed'));
         assert.ok(document.getElementById('boundaries').textContent.includes('Australian medicine rules not checked'));
         assert.ok(document.getElementById('boundaries').textContent.includes('Not a complete comparison of studies'));
+        const dims = [...document.querySelectorAll('.dimensions')];
+        assert.equal(dims.length, payload.claims.length);
+        assert.deepEqual([...dims[0].querySelectorAll('dt')].map(dt => dt.textContent),
+          ['Source authority', 'Region of the evidence', 'Type of evidence', 'Source date status', 'Quoted words', 'Display check']);
+        assert.ok(dims[0].textContent.includes('Matched the source passage word for word'));
+        assert.ok(dims[0].textContent.includes('Allowed by the recorded checks'));
+        assert.ok(dims[0].textContent.includes(payload.sources[0].authority));
+        assert.equal(dims[0].textContent.includes('Not recorded'), false);
+        assert.equal(document.getElementById('state-next').hidden, false);
+        assert.ok(document.getElementById('state-next').textContent.startsWith('Next step: Read the limits'));
+        assert.equal(document.getElementById('result-record').hidden, false);
+        assert.ok(document.getElementById('record-id').textContent.includes(payload.trace.trace_id));
+        // The download is the checked response itself plus two labelled keys, nothing rewritten.
+        const blobs = [], clicks = [];
+        window.URL.createObjectURL = blob => { blobs.push(blob); return 'blob:fixture'; };
+        window.URL.revokeObjectURL = () => {};
+        const anchorClick = window.HTMLAnchorElement.prototype.click;
+        window.HTMLAnchorElement.prototype.click = function () { clicks.push({ download: this.download, href: this.getAttribute('href') }); };
+        document.getElementById('export-result').click();
+        window.HTMLAnchorElement.prototype.click = anchorClick;
+        assert.equal(blobs.length, 1);
+        assert.deepEqual(clicks, [{ download: `medical-ai-answer-${payload.trace.trace_id}.json`, href: 'blob:fixture' }]);
+        assert.equal(blobs[0].type, 'application/json');
+        const text = await new Promise(resolve => { const reader = new window.FileReader(); reader.onload = () => resolve(reader.result); reader.readAsText(blobs[0]); });
+        const exported = JSON.parse(text);
+        assert.equal(typeof exported.exported_at, 'string');
+        assert.ok(!Number.isNaN(Date.parse(exported.exported_at)));
+        assert.equal(typeof exported.ui_version, 'string');
+        const { exported_at: _at, ui_version: _ui, ...rest } = exported;
+        assert.deepEqual(rest, payload, 'export changed the response');
+        assert.equal(exported.use_notice, payload.use_notice);
+        assert.ok(exported.use_notice.includes('research'), 'use notice missing from export');
       } else {
         assert.equal(answer.includes(supportedFixture.claims[0].claim_text), false, 'Invalid claim disclosed');
         assert.equal(state, 'We could not check the source details');
         assert.equal(document.querySelectorAll('#sources a').length, 0);
         assert.equal(document.querySelectorAll('.passport').length, 0);
         assert.ok(document.getElementById('boundaries').textContent.includes('Source details could not be checked'));
+        assert.equal(document.querySelectorAll('.dimensions').length, 0);
+        assert.ok(document.getElementById('state-next').textContent.startsWith('Next step: Search again.'));
+        assert.equal(document.getElementById('result-record').hidden, true, 'export offered for an unchecked result');
       }
       assert.ok([...document.querySelectorAll('#result a')].every(link => new URL(link.href).protocol === 'https:'));
     } catch (error) { failures.push(name + ': ' + error.message); }
@@ -89,11 +124,110 @@ async function run() {
   assert.equal(document.getElementById('state-code').textContent, ({ ANSWER_SUPPORTED_WITH_QUALIFICATIONS: 'Research found, with important limits', EVIDENCE_INSUFFICIENT: 'Not enough information to answer', HIGH_CONSEQUENCE_VERIFICATION_FAILED: 'We cannot verify this safety-related question', NO_AUTHORITATIVE_SOURCE: 'We could not find a suitable source' })[payload.status]);
   assert.ok(document.querySelector('.passport').textContent.includes('Read the supporting passage'));
   assert.equal(document.querySelector('.passport').textContent.includes('Evidence certainty:'), false);
+  // Modes change only the order of each finding's panels, never the findings themselves.
+  const byMode = {};
+  for (const mode of ['clinician', 'student', 'researcher']) {
+    payload = structuredClone(supportedFixture);
+    document.getElementById('user-mode').value = mode;
+    document.getElementById('query-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+    await new Promise(resolve => setImmediate(resolve));
+    const items = [...document.querySelectorAll('#answer li[data-claim-id]')];
+    assert.equal(items.length, supportedFixture.claims.length, `${mode}: claim items`);
+    byMode[mode] = {
+      claims: [...document.querySelectorAll('#answer .claim-text')].map(node => node.textContent).sort(),
+      ids: items.map(item => item.dataset.claimId).sort(),
+      passports: document.querySelectorAll('#answer .passport').length,
+      dimensions: document.querySelectorAll('#answer .dimensions').length,
+      records: document.querySelectorAll('#answer .record').length,
+      order: [...items[0].children].map(node => ['passport', 'dimensions', 'record'].find(name => node.classList.contains(name))).filter(Boolean),
+      open: items[0].querySelector('.passport').open,
+      record: items[0].querySelector('.record').textContent,
+    };
+  }
+  for (const mode of ['student', 'researcher']) {
+    for (const key of ['claims', 'ids', 'passports', 'dimensions', 'records', 'record'])
+      assert.deepEqual(byMode[mode][key], byMode.clinician[key], `${mode}: ${key} differs from clinician`);
+  }
+  assert.deepEqual(byMode.clinician.order, ['dimensions', 'passport', 'record']);
+  assert.deepEqual(byMode.student.order, ['passport', 'dimensions', 'record']);
+  assert.deepEqual(byMode.researcher.order, ['record', 'dimensions', 'passport']);
+  assert.equal(byMode.student.open, true);
+  assert.equal(byMode.clinician.open, false);
+  assert.equal(byMode.researcher.open, false);
+  assert.ok(byMode.clinician.record.includes('PubMed ID: 123'), byMode.clinician.record);
+  document.getElementById('user-mode').value = 'clinician';
+  // Missing recorded values read "Not recorded", never a guessed value.
+  payload = structuredClone(supportedFixture);
+  delete payload.sources[0].authority;
+  payload.claims[0].freshness_status = 'SOMETHING_NEW';
+  document.getElementById('query-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+  await new Promise(resolve => setImmediate(resolve));
+  const gaps = [...document.querySelectorAll('.dimensions dd')].filter(dd => dd.textContent === 'Not recorded').length;
+  assert.equal(gaps, 2, 'missing authority and unknown freshness must read Not recorded');
+  // Sources tab: keeps the built-in cards on failure or malformed data, then shows
+  // the live directory when the server returns one.
+  const directoryFixture = {
+    entries: [
+      { display_name: 'PubMed', status: 'live', jurisdiction: 'INTERNATIONAL', limitation: 'Synthetic PubMed description.' },
+      { display_name: 'ClinicalTrials.gov', status: 'live', jurisdiction: 'INTERNATIONAL', limitation: 'Synthetic registry description.' },
+      { display_name: 'Synthetic register', status: 'configured_fail_closed', jurisdiction: 'AU', limitation: 'Synthetic withheld source.' },
+    ],
+    planned: [{ name: 'TGA ARTG', note: 'Synthetic planned note.' }],
+  };
+  const pageFetch = window.fetch;
+  for (const failure of [{ ok: false, status: 500, json: async () => ({}) }, { ok: true, json: async () => ({ entries: 'not-a-list', planned: [] }) },
+    { ok: true, json: async () => ({ entries: [{ display_name: 'X', status: 'verified', limitation: 'x' }], planned: [] }) }]) {
+    window.fetch = async () => failure;
+    document.getElementById('tab-directory').click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(document.getElementById('directory').textContent.includes('Australian medicines information'), 'built-in cards replaced on failure');
+    assert.equal(document.getElementById('directory').textContent.includes('Searchable now'), false);
+    assert.equal(document.getElementById('directory-note').hidden, true);
+  }
+  let directoryCalls = 0;
+  window.fetch = async url => { directoryCalls += 1; assert.equal(url, '/v1/sources'); return { ok: true, json: async () => structuredClone(directoryFixture) }; };
+  document.getElementById('tab-directory').click();
+  await new Promise(resolve => setImmediate(resolve));
+  const cards = [...document.querySelectorAll('#directory article')];
+  assert.equal(cards.length, 4);
+  assert.equal(cards.filter(card => card.textContent.includes('Searchable now')).length, 2);
+  assert.ok(cards[2].textContent.includes('Connected, results withheld'));
+  assert.ok(cards[2].querySelector('.pill.planned'));
+  assert.ok(cards[3].textContent.includes('TGA ARTG') && cards[3].textContent.includes('Not available yet'));
+  assert.equal(document.getElementById('directory-note').hidden, false);
+  document.getElementById('tab-search').click();
+  document.getElementById('tab-directory').click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(directoryCalls, 1, 'directory fetched again after a successful load');
+  document.getElementById('tab-search').click();
+  window.fetch = pageFetch;
+  // A rate-limited search explains the wait and leaves the form usable.
+  const okFetch = window.fetch;
+  window.fetch = async () => ({ ok: false, status: 429, json: async () => ({ detail: 'Too many requests' }) });
+  document.getElementById('query-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(document.getElementById('status').textContent.includes('Too many searches. Wait a minute, then try again.'));
+  assert.equal(document.getElementById('submit').disabled, false);
+  assert.equal(document.getElementById('result').hidden, true);
+  window.fetch = okFetch;
   for (const url of unsafeUrls) assert.equal(window.safeSourceUrl(url), null, url);
   for (const url of ['https://pubmed.ncbi.nlm.nih.gov/123/', 'HTTPS://example.org/article?q=a#span', 'https://example.org:8443/']) {
     assert.ok(window.safeSourceUrl(url), 'Permitted HTTPS link rejected');
   }
   dom.window.close();
+  // Without the catalogue the banner keeps its built-in headline and shows no next step.
+  const offline = new JSDOM(html, { url: 'https://fixture.invalid/', runScripts: 'dangerously', virtualConsole,
+    beforeParse(window) { window.fetch = async url => url === '/v1/answer-states'
+      ? ({ ok: false, status: 500, json: async () => ({}) })
+      : ({ ok: true, json: async () => structuredClone(supportedFixture) }); },
+  });
+  offline.window.document.getElementById('question').value = 'Synthetic offline catalogue fixture';
+  offline.window.document.getElementById('query-form').dispatchEvent(new offline.window.Event('submit', { cancelable: true }));
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(offline.window.document.getElementById('state-code').textContent, 'Research found, with important limits');
+  assert.equal(offline.window.document.getElementById('state-next').hidden, true);
+  offline.window.close();
   assert.deepEqual(errors, [], 'Unhandled page errors');
   assert.deepEqual(failures, [], 'DOM provenance regressions');
   console.log(`DOM QA passed: ${Object.keys(mutations).length} invalid responses withheld, valid positive control, ${unsafeUrls.length} unsafe-link controls.`);

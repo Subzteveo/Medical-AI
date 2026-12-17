@@ -3,6 +3,7 @@ import asyncio
 import json
 
 from conftest import FakePubMedConnector, make_engine
+from medical_ai.answer_states import answer_state_catalogue
 from medical_ai.engine import EvidenceEngine
 
 
@@ -19,6 +20,7 @@ async def main():
         "insufficient": insufficient.model_dump(mode="json"),
         "high": high.model_dump(mode="json"),
         "regulator": regulator.model_dump(mode="json"),
+        "answer_states": answer_state_catalogue().model_dump(mode="json"),
     }))
 
 

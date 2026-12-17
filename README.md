@@ -83,6 +83,25 @@ Runtime configuration is external to the repository:
 - `MEDICAL_AI_PILOT_COOKIE_SECURE` defaults to `true`. Setting it to `false` is
   for controlled local/test HTTP only, not an external pilot.
 
+### Try it on your own computer — engineering candidate
+
+After `python -m pip install -e .`, run:
+
+```bash
+medical-ai-try
+```
+
+It creates a private temporary folder, a one-person invitation that lasts seven days,
+and fresh secrets, then starts the app on this computer only (`127.0.0.1`, port 8000;
+change with `--port`). It prints the address to open and the invitation code once, on
+its own line; paste the code into the sign-in page. Press Ctrl+C to stop. `--check`
+prepares and checks everything without starting the server, and `--state-dir PATH`
+keeps the folder (it must be new or private to you). Any address other than
+`127.0.0.1`, `::1` or `localhost` is refused: other people need `medical-ai-serve`
+behind HTTPS (see `deploy/`). Live searches need this computer to reach PubMed and
+ClinicalTrials.gov. This is for engineering trials only and authorizes no pilot or
+release.
+
 ### Starting the server — engineering candidate
 
 `medical-ai-serve` (installed with the package) validates configuration and starts a

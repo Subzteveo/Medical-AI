@@ -32,6 +32,12 @@ No public price, subscription tier or "anyone can buy" access model is approved 
 
 No D7 deployment is authorized by remediation packaging. A future deployment must identify its target, users, intended purpose, data path, authentication/exposure, secrets, monitoring, recovery/rollback and actual post-deployment observation before `Installed/Deployed` or `Observed operational` can be claimed.
 
+### HTTPS edge and host unit — 17 December 2026 candidate (C7)
+
+Proposed assets only; no host has been set up and nothing is deployed. `deploy/docker-compose.yml` now adds a pinned Caddy edge (`caddy:2.10.2-alpine`), the only service with host ports (80, 443, 443/udp); the app still publishes none. `deploy/Caddyfile` obtains the certificate for `MEDICAL_AI_DOMAIN`, caps request bodies at 64 KB, sends HSTS, removes `Server` and `Via`, overwrites `X-Forwarded-For` with the connecting address, sets a fresh `X-Request-ID`, and drops `Cookie`, `Authorization`, `Proxy-Authorization`, the client request id and the issued `Set-Cookie` from its access log. The app runs with `MEDICAL_AI_TRUSTED_PROXY_COUNT=1` behind it. `deploy/medical-ai.service` starts and stops both through `docker compose` with the root-only environment file. `deploy/README.md` is the operator guide and states that public exposure and invitations are not authorised.
+
+Executed locally on 17 December 2026: the Caddy 2.10.2 release binary (checksum-verified) formatted, adapted and validated the Caddyfile; `docker compose config` accepted the compose file and refused to interpolate without the two edge settings. With the edge in front of the app on plain HTTP (site address supplied through `MEDICAL_AI_DOMAIN`, file unchanged), a 70 KB body returned 413, sign-in and an authenticated API call returned 200, sign-in attempts with forged `X-Forwarded-For` values were still limited per real client (9 failures then 429), and probe cookie, bearer and request-id values did not appear in the access log. Certificate issuance, the container images, systemd and a real host were not exercised.
+
 ## Invitation lifecycle tooling — 12 November 2026 candidate
 
 Engineering tooling only. It does not authorize issuing invitations, a pilot or deployment.

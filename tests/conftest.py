@@ -40,6 +40,8 @@ def isolated_state_dirs(monkeypatch, tmp_path):
     monkeypatch.setenv("MEDICAL_AI_PILOT_SESSION_DB", str(tmp_path / "pilot_sessions.sqlite3"))
     monkeypatch.setenv("MEDICAL_AI_TRACE_DB", str(tmp_path / "medical_ai_traces.sqlite3"))
     monkeypatch.setattr(api, "TRACE_DB", str(tmp_path / "medical_ai_traces.sqlite3"))
+    # Rate-limit buckets are process state; each test starts with full allowances.
+    api.reset_rate_limiters()
 
 
 def synthetic_version_record(

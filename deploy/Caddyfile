@@ -1,0 +1,46 @@
+# Medical AI evidence workbench - TLS edge (chunk C7).
+#
+# Status: proposed deployment asset. Nothing here authorises exposing the service:
+# see deploy/README.md. Caddy obtains and renews the HTTPS certificate for
+# MEDICAL_AI_DOMAIN and is the only service that publishes host ports.
+#
+# Caddy is the outermost hop, so no upstream proxy is trusted: the client address is
+# always the TCP peer, and the X-Forwarded-For the app sees is overwritten with it.
+# The app must run with MEDICAL_AI_TRUSTED_PROXY_COUNT=1 behind this edge.
+{
+	email {$MEDICAL_AI_ACME_EMAIL}
+}
+
+{$MEDICAL_AI_DOMAIN} {
+	# Questions are short JSON bodies; anything larger is refused with 413 here.
+	request_body {
+		max_size 64KB
+	}
+
+	# Deleting a header defers these operations to the final response, so they also
+	# replace whatever the app sent.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+		-Via
+	}
+
+	# Access log to stdout (docker compose logs caddy). Credentials, the client-sent request id
+	# and the issued session cookie are dropped; request bodies, which hold questions, are never logged.
+	log {
+		output stdout
+		format filter {
+			request>headers>Cookie delete
+			request>headers>Authorization delete
+			request>headers>Proxy-Authorization delete
+			request>headers>X-Request-Id delete
+			resp_headers>Set-Cookie delete
+			wrap json
+		}
+	}
+
+	reverse_proxy app:8000 {
+		header_up X-Forwarded-For {http.request.remote.host}
+		header_up X-Request-ID {http.request.uuid}
+	}
+}

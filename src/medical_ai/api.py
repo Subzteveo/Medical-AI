@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import threading
 import time
 import uuid
 from functools import lru_cache
@@ -18,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .access import (
     SESSION_COOKIE_NAME,
     AccessConfigurationError,
+    PilotParticipant,
     authenticate_invite_token,
     create_session_token,
     revoke_session_token,
@@ -25,16 +27,26 @@ from .access import (
     optional_pilot_participant,
     require_pilot_participant,
 )
+from .connectors.base import EvidenceConnector
 from .connectors.pubmed import PubMedConnector
 from .connectors.clinical_trials import ClinicalTrialsConnector
 from .engine import EvidenceEngine
 from .influence import InfluenceController
-from .authority_resolver import AuthorityResolver
+from .answer_states import answer_state_catalogue
+from .api_models import AnswerStateCatalogue, SourceDirectory, TraceRecordView
+from .authority_resolver import AuthorityResolver, mapped_source_classes
 from .trace_store import SQLiteTraceStore
 from .session_store import SessionStoreUnavailable
+from .source_directory import build_source_directory
 from .schemas import EvidenceAnswer
+from .ratelimit import RateLimitPolicy, TokenBucketLimiter, client_ip_key, participant_key
 from .readiness import readiness_checks
-from .settings import SettingsError, load_settings, trace_db_path
+from .security_headers import (
+    app_content_security_policy,
+    baseline_headers,
+    docs_content_security_policy,
+)
+from .settings import RateLimitSettings, SettingsError, load_settings, trace_db_path
 
 VERSION = "0.1.0-alpha2.1-remediation"
 STATIC_DIR = Path(__file__).parent / "static"
@@ -188,7 +200,9 @@ form.addEventListener('submit', async (event) => {
       body: JSON.stringify({token})
     });
     if (!response.ok) {
-      statusEl.textContent = response.status === 401 ? 'Invitation not accepted.' : 'Access is unavailable right now.';
+      statusEl.textContent = response.status === 401 ? 'Invitation not accepted.'
+        : response.status === 429 ? 'Too many attempts. Wait a minute, then try again.'
+        : 'Access is unavailable right now.';
       return;
     }
     document.getElementById('pilot-token').value = '';
@@ -201,6 +215,31 @@ form.addEventListener('submit', async (event) => {
 </body>
 </html>
 """
+
+
+def _swagger_page() -> HTMLResponse:
+    return get_swagger_ui_html(
+        openapi_url="/openapi.json",
+        title=f"{app.title} - API docs",
+    )
+
+
+# Computed from the served documents at import, so a page edit can never leave the
+# policy pointing at a stale hash.
+APP_CONTENT_SECURITY_POLICY = app_content_security_policy(
+    (STATIC_DIR / "index.html").read_text(encoding="utf-8"), ACCESS_PAGE
+)
+DOCS_CONTENT_SECURITY_POLICY = docs_content_security_policy(bytes(_swagger_page().body).decode("utf-8"))
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.update(baseline_headers(hsts=_trusted_proxy_count() > 0))
+    response.headers["Content-Security-Policy"] = (
+        DOCS_CONTENT_SECURITY_POLICY if request.scope.get("path") == "/docs" else APP_CONTENT_SECURITY_POLICY
+    )
+    return response
 
 
 class AccessRequest(BaseModel):
@@ -216,15 +255,79 @@ class QueryRequest(BaseModel):
     limit: int = Field(default=5, ge=1, le=20)
 
 
+_rate_limiters: dict[tuple[str, int, float], TokenBucketLimiter] = {}
+_rate_limiters_lock = threading.Lock()
+# Short sign-in bursts are allowed; queries refill at the configured per-minute rate
+# with a burst of at most ten.
+_QUERY_BURST = 10
+
+
+def _rate_limit_settings() -> RateLimitSettings:
+    try:
+        return load_settings().rate_limits
+    except SettingsError:
+        # A malformed setting must not switch limiting off: use the safe defaults.
+        return RateLimitSettings()
+
+
+def _limiter(name: str, capacity: int, per_minute: int) -> TokenBucketLimiter:
+    key = (name, capacity, per_minute / 60.0)
+    with _rate_limiters_lock:
+        limiter = _rate_limiters.get(key)
+        if limiter is None:
+            limiter = TokenBucketLimiter(RateLimitPolicy(capacity=capacity, refill_per_second=per_minute / 60.0))
+            _rate_limiters[key] = limiter
+        return limiter
+
+
+def reset_rate_limiters() -> None:
+    """Forget all rate-limit state (tests, and operators after a configuration change)."""
+    with _rate_limiters_lock:
+        _rate_limiters.clear()
+
+
+def _enforce(limiter: TokenBucketLimiter, key: str) -> None:
+    decision = limiter.acquire(key)
+    if not decision.allowed:
+        # Constant body: never echo the caller's address, credential or question.
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many requests",
+            headers={"Retry-After": str(decision.retry_after_seconds), "Cache-Control": "no-store"},
+        )
+
+
+def limit_access_attempts(request: Request) -> None:
+    limits = _rate_limit_settings()
+    if limits.enabled:
+        limiter = _limiter("access", limits.access_per_minute, limits.access_per_minute)
+        _enforce(limiter, client_ip_key(request, _trusted_proxy_count()))
+
+
+def rate_limited_participant(
+    request: Request,
+    participant: PilotParticipant = Depends(require_pilot_participant),
+) -> PilotParticipant:
+    # Runs only after authentication succeeds, so an anonymous caller always gets
+    # 401 and can never drain an invited participant's allowance.
+    limits = _rate_limit_settings()
+    if limits.enabled:
+        capacity = min(_QUERY_BURST, limits.query_per_minute)
+        limiter = _limiter("query", capacity, limits.query_per_minute)
+        _enforce(limiter, participant_key(request))
+    return participant
+
+
 @lru_cache(maxsize=1)
 def _shared_influence_controller() -> InfluenceController:
     """Preserve revocation decisions across requests within one API process."""
     return InfluenceController()
 
 
-def build_engine() -> EvidenceEngine:
+def build_connectors() -> dict[str, EvidenceConnector]:
+    """The evidence connectors this process is configured with, keyed by source class."""
     connector_settings = load_settings().connectors
-    connectors = {
+    return {
         "biomedical_literature": PubMedConnector(
             email=connector_settings.ncbi_email,
             api_key=connector_settings.ncbi_api_key,
@@ -234,8 +337,11 @@ def build_engine() -> EvidenceEngine:
             timeout=connector_settings.http_timeout_seconds,
         ),
     }
+
+
+def build_engine() -> EvidenceEngine:
     return EvidenceEngine(
-        connectors,
+        build_connectors(),
         trace_store=SQLiteTraceStore(TRACE_DB),
         influence_controller=_shared_influence_controller(),
         authority_resolver=AuthorityResolver(),
@@ -251,7 +357,8 @@ def index(request: Request):
 
 
 @app.post("/access/session", include_in_schema=False)
-def create_access_session(req: AccessRequest, response: Response):
+def create_access_session(req: AccessRequest, response: Response, request: Request):
+    limit_access_attempts(request)
     try:
         config = load_access_config()
     except AccessConfigurationError as exc:
@@ -331,17 +438,40 @@ def protected_openapi(_participant=Depends(require_pilot_participant)):
 
 @app.get("/docs", include_in_schema=False)
 def protected_docs(_participant=Depends(require_pilot_participant)):
-    return get_swagger_ui_html(
-        openapi_url="/openapi.json",
-        title=f"{app.title} - API docs",
-    )
+    return _swagger_page()
+
+
+@app.get("/v1/sources", response_model=SourceDirectory)
+def sources(response: Response, _participant=Depends(require_pilot_participant)) -> SourceDirectory:
+    response.headers["Cache-Control"] = "no-store"
+    return build_source_directory(build_connectors(), mapped_source_classes())
+
+
+@app.get("/v1/answer-states", response_model=AnswerStateCatalogue)
+def answer_states(response: Response, _participant=Depends(require_pilot_participant)) -> AnswerStateCatalogue:
+    response.headers["Cache-Control"] = "no-store"
+    return answer_state_catalogue()
+
+
+# Trace ids are server-made lowercase uuid4 strings; anything else is treated exactly
+# like an unknown id, so the response never says whether an id exists in another form.
+_TRACE_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+
+
+@app.get("/v1/evidence/trace/{trace_id}", response_model=TraceRecordView)
+def evidence_trace(trace_id: str, response: Response, _participant=Depends(require_pilot_participant)) -> TraceRecordView:
+    stored = SQLiteTraceStore(TRACE_DB).get(trace_id) if _TRACE_ID.fullmatch(trace_id) else None
+    if stored is None:
+        raise HTTPException(status_code=404, detail="Trace not found", headers={"Cache-Control": "no-store"})
+    response.headers["Cache-Control"] = "no-store"
+    return TraceRecordView.model_validate(stored)
 
 
 @app.post("/v1/evidence/query", response_model=EvidenceAnswer)
 async def query(
     req: QueryRequest,
     response: Response,
-    _participant=Depends(require_pilot_participant),
+    _participant=Depends(rate_limited_participant),
 ):
     response.headers["Cache-Control"] = "no-store"
     engine = build_engine()

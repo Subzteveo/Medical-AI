@@ -1,0 +1,26 @@
+# Medical AI evidence workbench - systemd unit (chunk C7).
+#
+# Status: proposed deployment asset; installing it is an owner decision (see
+# deploy/README.md). Expects the repository at /opt/medical-ai and the environment
+# file at /etc/medical-ai/medical-ai.env (root:root, mode 0600).
+#
+# Install:  cp deploy/medical-ai.service /etc/systemd/system/
+#           systemctl daemon-reload && systemctl enable --now medical-ai
+
+[Unit]
+Description=Medical AI evidence workbench (app and Caddy TLS edge via docker compose)
+Documentation=file:///opt/medical-ai/deploy/README.md
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=/etc/medical-ai/medical-ai.env
+ExecStartPre=/usr/bin/install -d -o 10001 -g 10001 -m 0700 /var/lib/medical-ai
+ExecStart=/usr/bin/docker compose -f /opt/medical-ai/deploy/docker-compose.yml up -d --remove-orphans
+ExecStop=/usr/bin/docker compose -f /opt/medical-ai/deploy/docker-compose.yml down
+
+[Install]
+WantedBy=multi-user.target
