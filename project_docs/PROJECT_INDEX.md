@@ -69,6 +69,10 @@ Repository text describes intent unless backed by execution evidence. Preserve t
 - [Alpha3 A1 authority-contract implementation candidate — 5 November 2026](evidence/alpha3-a1-20261105/README.md) — revision-bound engineering evidence for the additive A1 schemas, policy compiler, policies and tests (Issue #24). IMPLEMENTED/TESTED/PASSED locally only; not validated, approved, merged or released.
 - [Alpha3 A2 independent authority-origin resolution — 5 November 2026](evidence/alpha3-a2-20261105/README.md) — revision-bound engineering evidence for wiring the trusted authority resolver into the engine so claims fail closed without independently resolved authority (Issue #25). IMPLEMENTED/TESTED/PASSED locally only; not validated, approved, merged or released.
 
+## Application build evidence records
+
+- [Shareable test build: user app and API readiness — 17 December 2026](evidence/user-app-shareable-build-20261217/README.md) — build-plan chunks C5, C6, C7, C10, C11a, C11b and C12, the `medical-ai-try` local launcher and a real-browser check of the app with synthetic sources. Generated + executed + passed locally only; live sources unproven; not verified, merged or deployed.
+
 ## Preserved authority records
 
 - [Tranche A contract preservation — 5 November 2026](evidence/tranche-a-contract-20261105/README.md) — SHA-256 pin, provenance and owner sign-off for the original 11 October 2026 *Alpha3 Tranche A: Medical Evidence Influence Control Kernel* implementation contract (Issue #26). The full text is held privately by the owner; the G0 checkpoint and A1 review remain derivative records.
