@@ -4,6 +4,9 @@ Issues, revokes and rotates pilot invitations in an owner-only allowlist file (t
 file named by ``MEDICAL_AI_PILOT_ACCESS_FILE`` on the server). The raw invite token
 is printed once on standard output and is never written to disk, to standard error
 or into an error message; only its SHA-256 digest is stored.
+
+Also purges, backs up and restores the trace database. Those commands act on the
+trace database only: pilot sessions and the allowlist are never copied or restored.
 """
 
 from __future__ import annotations
@@ -14,9 +17,12 @@ import json
 import os
 import secrets
 import sys
+import sqlite3
 from collections.abc import Sequence
+from contextlib import closing
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from .access import (
     AccessConfigurationError,
@@ -27,9 +33,12 @@ from .access import (
     read_access_file,
     token_digest,
 )
+from .trace_store import SQLiteTraceStore, TraceStoreUnavailable
 
 PROG = "medical-ai-admin"
 MAX_TTL_DAYS = 3650
+MAX_RETENTION_DAYS = 36500
+TRACE_TABLE = "execution_traces"
 _SOURCE = "allowlist file"
 
 
@@ -208,6 +217,107 @@ def _cmd_check(args: argparse.Namespace) -> int:
     return 0
 
 
+def _positive_days(raw: str) -> int:
+    message = f"must be a whole number of days between 1 and {MAX_RETENTION_DAYS}"
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(message) from exc
+    if value < 1 or value > MAX_RETENTION_DAYS:
+        raise argparse.ArgumentTypeError(message)
+    return value
+
+
+def _check_trace_database(path: Path) -> None:
+    """Open read-only; require an intact database that holds the trace table."""
+
+    try:
+        with closing(sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True)) as db:
+            verdict = db.execute("PRAGMA integrity_check").fetchone()
+            table = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (TRACE_TABLE,)
+            ).fetchone()
+    except sqlite3.Error as exc:
+        raise AdminError("not a readable trace database") from exc
+    if verdict is None or verdict[0] != "ok":
+        raise AdminError("trace database failed its integrity check")
+    if table is None:
+        raise AdminError("file does not contain the trace table")
+
+
+def _create_private_file(path: Path) -> None:
+    """Create an empty owner-only file; never overwrite or follow a symlink."""
+
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        os.close(os.open(path, flags, 0o600))
+    except OSError as exc:
+        raise AdminError("destination already exists or is not writable") from exc
+
+
+def _copy_database(source: Path, destination: Path) -> None:
+    """Copy ``source`` into the freshly created ``destination``; remove it on failure."""
+
+    try:
+        with (
+            closing(sqlite3.connect(f"{source.absolute().as_uri()}?mode=ro", uri=True)) as src,
+            closing(sqlite3.connect(destination)) as dst,
+        ):
+            src.backup(dst)
+    except sqlite3.Error as exc:
+        with contextlib.suppress(OSError):
+            destination.unlink()
+        raise AdminError("trace database could not be copied") from exc
+
+
+def _cmd_purge_traces(args: argparse.Namespace) -> int:
+    path = Path(args.trace_db)
+    # lexists: purging must never create a database, nor write through a dangling symlink.
+    if not os.path.lexists(path):
+        raise AdminError("trace database does not exist")
+    cutoff = datetime.now(timezone.utc) - timedelta(days=args.older_than_days)
+    try:
+        deleted = SQLiteTraceStore(path).delete_older_than(cutoff)
+    except (TraceStoreUnavailable, sqlite3.Error) as exc:
+        raise AdminError("trace database could not be purged") from exc
+    print(json.dumps({"deleted": deleted}))
+    return 0
+
+
+def _cmd_backup(args: argparse.Namespace) -> int:
+    source, out = Path(args.trace_db), Path(args.out)
+    if not source.is_file():
+        raise AdminError("trace database does not exist")
+    _check_trace_database(source)
+    _create_private_file(out)
+    _copy_database(source, out)
+    print(f"backup written: {out.name}", file=sys.stderr)
+    return 0
+
+
+def _cmd_restore(args: argparse.Namespace) -> int:
+    backup, target = Path(args.backup), Path(args.trace_db)
+    if not backup.is_file():
+        raise AdminError("backup file does not exist")
+    if os.path.lexists(target):
+        raise AdminError("trace database already exists; refusing to overwrite it")
+    _check_trace_database(backup)  # validate before anything is created
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    except OSError as exc:
+        raise AdminError("trace database directory is not writable") from exc
+    _create_private_file(target)
+    _copy_database(backup, target)
+    try:
+        _check_trace_database(target)
+    except AdminError:
+        with contextlib.suppress(OSError):
+            target.unlink()
+        raise
+    print(f"restored: {target.name}", file=sys.stderr)
+    return 0
+
+
 def _add_expiry(parser: argparse.ArgumentParser, *, required: bool) -> None:
     group = parser.add_mutually_exclusive_group(required=required)
     group.add_argument("--expires-at", help="ISO-8601 timestamp with a timezone offset")
@@ -245,6 +355,33 @@ def _parser() -> argparse.ArgumentParser:
         handler=_cmd_list
     )
     command("check", "Validate the allowlist file.").set_defaults(handler=_cmd_check)
+
+    purge = commands.add_parser(
+        "purge-traces",
+        help="Delete trace records older than a number of days.",
+        description="Delete trace records older than a number of days. Never creates a database.",
+    )
+    purge.add_argument("--trace-db", required=True, help="path to the trace database file")
+    purge.add_argument("--older-than-days", required=True, type=_positive_days)
+    purge.set_defaults(handler=_cmd_purge_traces)
+
+    backup = commands.add_parser(
+        "backup",
+        help="Copy the trace database to a new owner-only file.",
+        description="Copy the trace database only. Refuses an existing destination.",
+    )
+    backup.add_argument("--trace-db", required=True, help="path to the trace database file")
+    backup.add_argument("--out", required=True, help="new backup file (must not exist)")
+    backup.set_defaults(handler=_cmd_backup)
+
+    restore = commands.add_parser(
+        "restore",
+        help="Restore a trace database backup to a new file.",
+        description="Restore a verified backup. Refuses an existing target database.",
+    )
+    restore.add_argument("--backup", required=True, help="backup file made by the backup command")
+    restore.add_argument("--trace-db", required=True, help="new trace database path (must not exist)")
+    restore.set_defaults(handler=_cmd_restore)
     return parser
 
 

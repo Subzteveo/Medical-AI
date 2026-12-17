@@ -415,3 +415,30 @@ def test_operator_guide_compose_commands_read_the_environment_file():
     assert len(commands) >= 4, commands  # config, build, exec (invite) and logs
     for line in commands:
         assert ENV_FILE_FLAG in line, line
+
+
+PURGE_SERVICE = ROOT / "deploy" / "medical-ai-purge.service"
+PURGE_TIMER = ROOT / "deploy" / "medical-ai-purge.timer"
+
+
+def test_purge_units_run_daily_against_the_container_trace_path():
+    envs = " ".join(line for line in _dockerfile_instructions() if line.upper().startswith("ENV "))
+    match = re.search(r"MEDICAL_AI_TRACE_DB=(\S+)", envs)
+    assert match, "Dockerfile no longer names the trace database"
+    trace_db = match.group(1)
+
+    service = [line.strip() for line in PURGE_SERVICE.read_text(encoding="utf-8").splitlines()]
+    assert "Type=oneshot" in service
+    start = [line for line in service if line.startswith("ExecStart=")]
+    assert len(start) == 1
+    command = start[0]
+    assert "docker compose" in command and ENV_FILE_FLAG in command
+    assert "-f /opt/medical-ai/deploy/docker-compose.yml" in command
+    assert " exec -T app medical-ai-admin purge-traces" in command
+    assert f"--trace-db {trace_db}" in command
+    assert command.endswith("--older-than-days 90")
+
+    timer = [line.strip() for line in PURGE_TIMER.read_text(encoding="utf-8").splitlines()]
+    assert "OnCalendar=daily" in timer
+    assert "Persistent=true" in timer
+    assert "WantedBy=timers.target" in timer

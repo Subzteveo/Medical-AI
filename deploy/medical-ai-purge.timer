@@ -1,0 +1,16 @@
+# Medical AI evidence workbench - daily trace retention timer (chunk C14).
+#
+# Status: proposed deployment asset; not enabled anywhere. Enabling it is an owner
+# decision on the host. See deploy/medical-ai-purge.service for the install steps.
+
+[Unit]
+Description=Daily Medical AI trace retention purge
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=1h
+Unit=medical-ai-purge.service
+
+[Install]
+WantedBy=timers.target

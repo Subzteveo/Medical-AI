@@ -1,0 +1,20 @@
+# Medical AI evidence workbench - trace retention purge (chunk C14).
+#
+# Status: proposed deployment asset. The 90-day default was approved by the owner as a
+# default only. Nothing here runs unless the owner installs these units and enables
+# the timer on the host (see deploy/README.md, "Trace retention"). Expects the app
+# container to be running and the repository at /opt/medical-ai.
+#
+# Install:  cp deploy/medical-ai-purge.service deploy/medical-ai-purge.timer /etc/systemd/system/
+#           systemctl daemon-reload && systemctl enable --now medical-ai-purge.timer
+
+[Unit]
+Description=Medical AI trace retention purge (deletes trace records older than 90 days)
+Documentation=file:///opt/medical-ai/deploy/README.md
+Requires=docker.service
+After=docker.service medical-ai.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/medical-ai/medical-ai.env
+ExecStart=/usr/bin/docker compose --env-file /etc/medical-ai/medical-ai.env -f /opt/medical-ai/deploy/docker-compose.yml exec -T app medical-ai-admin purge-traces --trace-db /var/lib/medical-ai/medical_ai_traces.sqlite3 --older-than-days 90

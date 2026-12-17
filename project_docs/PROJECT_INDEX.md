@@ -73,6 +73,7 @@ Repository text describes intent unless backed by execution evidence. Preserve t
 
 - [Shareable test build: user app and API readiness — 17 December 2026](evidence/user-app-shareable-build-20261217/README.md) — build-plan chunks C5, C6, C7, C10, C11a, C11b and C12, the `medical-ai-try` local launcher and a real-browser check of the app with synthetic sources. Generated + executed + passed locally only; live sources unproven; not verified, merged or deployed.
 - [Live-source smoke — 17 December 2026](evidence/live-source-smoke-20261217/README.md) — build-plan chunk C15: a repeatable, content-free check that PubMed and ClinicalTrials.gov answer synthetic questions, with the first executed run (6 of 6 probes answered; 2 of 6 engine answers supported, 4 withheld by the unchanged high-consequence rule) and a manual-dispatch workflow that has not yet run on GitHub.
+- [Trace retention, backup and restore — 17 December 2026](evidence/trace-retention-20261217/README.md) — build-plan chunk C14: owner-only trace database that refuses symlinks and foreign files, `purge-traces`, `backup` and `restore` commands, and proposed daily purge units for the owner-approved 90-day default; executed on synthetic rows only, nothing run on a host, timer not enabled.
 
 ## Preserved authority records
 

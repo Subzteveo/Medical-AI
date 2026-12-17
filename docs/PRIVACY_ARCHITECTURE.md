@@ -80,3 +80,9 @@ Never logged by application code: query strings, request bodies, questions, answ
 
 The workbench and access page load no third-party assets: their content security policy is `default-src 'none'` with same-origin `fetch` only, so a browser on those pages contacts this server alone (source links open the publisher's site only when the user follows them). The authenticated Swagger page at `/docs` loads its script and styles from `https://cdn.jsdelivr.net` and a favicon from `https://fastapi.tiangolo.com`; opening it discloses the visitor's IP address and user agent to those hosts. This is engineering tooling for invited reviewers, not part of the evidence workflow. Server-side egress (NCBI E-utilities, ClinicalTrials.gov) is unchanged.
 
+## Trace store file safety and retention — 17 December 2026 candidate
+
+- The trace database file is created owner-only (0600) in an owner-only directory (0700). An existing file the process owns is tightened to 0600. A symlink, a non-regular file or a file owned by another user is refused and left unchanged, and `/health/ready` then reports `trace_store: false`.
+- Trace records can be deleted by age with `medical-ai-admin purge-traces`. The owner approved 90 days as the default retention. No timer is enabled on any host, so no retention is being enforced anywhere yet.
+- `medical-ai-admin backup` and `restore` copy the trace database only. Pilot sessions and the allowlist are not part of a backup.
+- Limits (unproven): no host has run the purge or a restore; backup storage, encryption and access are undecided; a file system that ignores permission changes would leave the file as it was; this is an engineering control, not a privacy-compliance or records-retention claim.

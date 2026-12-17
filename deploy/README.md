@@ -98,9 +98,72 @@ restart.
 - Roll back: check out the previous reviewed commit in `/opt/medical-ai`, rebuild the
   `app` image, then `sudo systemctl restart medical-ai`.
 
+## Trace retention, backup and restore
+
+Engineering tooling only. The owner approved 90 days as the default trace retention.
+Nothing here is scheduled, enabled or run on any host until the owner does that, and
+none of it has been run against a container: the commands below are unproven on a host.
+
+The trace database holds non-content audit records (keyed digests, identifiers and
+statuses; no questions, answers or source passages). `medical-ai-admin` acts on that
+one file:
+
+- `purge-traces --trace-db FILE --older-than-days N` deletes records older than N days
+  (1 to 36500) and prints `{"deleted": n}`. It refuses a missing database rather than
+  creating one.
+- `backup --trace-db FILE --out FILE` writes a consistent owner-only copy while the app
+  runs, and refuses an existing `--out`.
+- `restore --backup FILE --trace-db FILE` checks the backup (integrity and trace table)
+  and writes it to a new owner-only file. It refuses an existing target.
+
+Backups cover the trace database only. Pilot sessions and the invitation allowlist are
+never backed up or restored by this tool: after a restore, people sign in again and the
+allowlist stays in the owner's separate custody.
+
+Back up (the file stays in the state directory, which is owner-only):
+
+```bash
+sudo docker compose --env-file /etc/medical-ai/medical-ai.env \
+  -f /opt/medical-ai/deploy/docker-compose.yml exec -T app \
+  medical-ai-admin backup --trace-db /var/lib/medical-ai/medical_ai_traces.sqlite3 \
+  --out /var/lib/medical-ai/traces-backup-YYYYMMDD.sqlite3
+```
+
+A copy on the same disk does not survive losing that disk. Moving backups off the host
+and encrypting them are owner decisions this guide does not cover.
+
+Restore (the target must not exist, so the app is stopped and the current file moved
+aside first; delete the moved file only by your own decision):
+
+```bash
+sudo systemctl stop medical-ai
+sudo mv /var/lib/medical-ai/medical_ai_traces.sqlite3 /var/lib/medical-ai/medical_ai_traces.sqlite3.replaced
+sudo docker compose --env-file /etc/medical-ai/medical-ai.env \
+  -f /opt/medical-ai/deploy/docker-compose.yml run --rm --no-deps -T \
+  --entrypoint medical-ai-admin app restore \
+  --backup /var/lib/medical-ai/traces-backup-YYYYMMDD.sqlite3 \
+  --trace-db /var/lib/medical-ai/medical_ai_traces.sqlite3
+sudo systemctl start medical-ai
+curl -fsS https://YOUR-DOMAIN/health/ready
+```
+
+Daily purge. `deploy/medical-ai-purge.service` and `deploy/medical-ai-purge.timer` run
+`purge-traces --older-than-days 90` once a day inside the running app container. The
+owner enables them, if at all, with:
+
+```bash
+sudo cp deploy/medical-ai-purge.service deploy/medical-ai-purge.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now medical-ai-purge.timer
+```
+
+The app also tightens its own trace database file to owner-only (0600) when it opens
+it, and refuses a symlink, a non-regular file or a file owned by another user. A refused
+file shows as `trace_store: false` on `/health/ready`.
+
 ## Not covered yet
 
-Backups and trace retention (C14), a live-source smoke run (C15), accessibility
-automation (C13), penetration testing, durable session revocation across restarts
-and any clinical or regulatory approval. A host set up from this guide has not been
-security-reviewed.
+Enabling the purge timer on a host, scheduled or off-host backups, encryption of
+backups, accessibility testing with real assistive technology, penetration testing,
+durable session revocation across restarts and any clinical or regulatory approval.
+A host set up from this guide has not been security-reviewed.

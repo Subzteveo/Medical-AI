@@ -1,9 +1,68 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import stat
+import sys
+from contextlib import closing
+from datetime import datetime, timezone
 from pathlib import Path
 from .schemas import ExecutionTrace
+
+
+class TraceStoreUnavailable(RuntimeError):
+    """The trace database cannot be opened safely. Messages never contain a path."""
+
+
+def _effective_uid() -> int | None:
+    """The process identity the database file must belong to (None where it has no meaning)."""
+
+    if sys.platform == "win32":
+        return None
+    return os.geteuid()
+
+
+def _open_database_file(path: Path) -> None:
+    """Create or open the database file without following a final-component symlink.
+
+    A file this process owns is tightened to owner-only. A symlink, a non-regular file
+    or a file owned by another user is refused and left exactly as it was.
+    """
+
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(path, flags, 0o600)
+    except OSError as exc:
+        raise TraceStoreUnavailable("Trace store unavailable") from exc
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise TraceStoreUnavailable("Trace store is not a regular file")
+        uid = _effective_uid()
+        if uid is not None and info.st_uid != uid:
+            raise TraceStoreUnavailable("Trace store is owned by another user")
+        if stat.S_IMODE(info.st_mode) & 0o077:
+            os.fchmod(fd, 0o600)
+    except OSError as exc:
+        raise TraceStoreUnavailable("Trace store unavailable") from exc
+    finally:
+        os.close(fd)
+
+
+def _is_older(recorded_at: object, cutoff_utc: datetime) -> bool:
+    """True only for a parseable timestamp strictly before the cutoff (compared as instants)."""
+
+    if not isinstance(recorded_at, str):
+        return False
+    try:
+        recorded = datetime.fromisoformat(recorded_at)
+    except ValueError:
+        return False
+    if recorded.tzinfo is None:
+        recorded = recorded.replace(tzinfo=timezone.utc)
+    return recorded < cutoff_utc
 
 
 class SQLiteTraceStore:
@@ -11,19 +70,22 @@ class SQLiteTraceStore:
 
     def __init__(self, path: str | Path):
         self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as db:
-            db.execute(
-                """
-                CREATE TABLE IF NOT EXISTS execution_traces (
-                    trace_id TEXT PRIMARY KEY,
-                    timestamp TEXT NOT NULL,
-                    final_status TEXT NOT NULL,
-                    query_digest TEXT,
-                    payload_json TEXT NOT NULL
+        _open_database_file(self.path)
+        try:
+            with closing(self._connect()) as db, db:
+                db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS execution_traces (
+                        trace_id TEXT PRIMARY KEY,
+                        timestamp TEXT NOT NULL,
+                        final_status TEXT NOT NULL,
+                        query_digest TEXT,
+                        payload_json TEXT NOT NULL
+                    )
+                    """
                 )
-                """
-            )
+        except sqlite3.Error as exc:
+            raise TraceStoreUnavailable("Trace store unavailable") from exc
 
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path)
@@ -66,3 +128,19 @@ class SQLiteTraceStore:
         with self._connect() as db:
             row = db.execute("SELECT payload_json FROM execution_traces WHERE trace_id = ?", (trace_id,)).fetchone()
         return json.loads(row[0]) if row else None
+
+    def delete_older_than(self, cutoff: datetime) -> int:
+        """Delete traces recorded before ``cutoff`` and return how many were deleted.
+
+        Timestamps are compared as instants, not as text, so a stored UTC offset cannot
+        move a row across the cutoff. A row whose timestamp cannot be read is kept.
+        """
+
+        if cutoff.tzinfo is None or cutoff.utcoffset() is None:
+            raise ValueError("cutoff must be timezone-aware")
+        cutoff_utc = cutoff.astimezone(timezone.utc)
+        with closing(self._connect()) as db, db:
+            rows = db.execute("SELECT trace_id, timestamp FROM execution_traces").fetchall()
+            expired = [(row[0],) for row in rows if _is_older(row[1], cutoff_utc)]
+            db.executemany("DELETE FROM execution_traces WHERE trace_id = ?", expired)
+        return len(expired)
