@@ -33,7 +33,7 @@ from .connectors.clinical_trials import ClinicalTrialsConnector
 from .engine import EvidenceEngine
 from .influence import InfluenceController
 from .answer_states import answer_state_catalogue
-from .api_models import AnswerStateCatalogue, SourceDirectory
+from .api_models import AnswerStateCatalogue, SourceDirectory, TraceRecordView
 from .authority_resolver import AuthorityResolver, mapped_source_classes
 from .trace_store import SQLiteTraceStore
 from .session_store import SessionStoreUnavailable
@@ -448,8 +448,23 @@ def sources(response: Response, _participant=Depends(require_pilot_participant))
 
 
 @app.get("/v1/answer-states", response_model=AnswerStateCatalogue)
-def answer_states(_participant=Depends(require_pilot_participant)) -> AnswerStateCatalogue:
+def answer_states(response: Response, _participant=Depends(require_pilot_participant)) -> AnswerStateCatalogue:
+    response.headers["Cache-Control"] = "no-store"
     return answer_state_catalogue()
+
+
+# Trace ids are server-made lowercase uuid4 strings; anything else is treated exactly
+# like an unknown id, so the response never says whether an id exists in another form.
+_TRACE_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+
+
+@app.get("/v1/evidence/trace/{trace_id}", response_model=TraceRecordView)
+def evidence_trace(trace_id: str, response: Response, _participant=Depends(require_pilot_participant)) -> TraceRecordView:
+    stored = SQLiteTraceStore(TRACE_DB).get(trace_id) if _TRACE_ID.fullmatch(trace_id) else None
+    if stored is None:
+        raise HTTPException(status_code=404, detail="Trace not found", headers={"Cache-Control": "no-store"})
+    response.headers["Cache-Control"] = "no-store"
+    return TraceRecordView.model_validate(stored)
 
 
 @app.post("/v1/evidence/query", response_model=EvidenceAnswer)

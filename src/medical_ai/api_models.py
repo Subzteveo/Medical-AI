@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from .schemas import AnswerStatus
+from .schemas import AnswerStatus, ConsequenceLevel
 
 SourceStatus = Literal["live", "configured_fail_closed", "not_connected"]
 
@@ -70,3 +70,34 @@ class AnswerStateCatalogue(BaseModel):
 
     version: str
     entries: list[AnswerStateExplanation]
+
+
+class TraceRecordView(BaseModel):
+    """The non-content audit record that SQLiteTraceStore.save persists, field for field.
+
+    It holds no question text, user facts, retrieval questions or source passages; a
+    parity test keeps its keys equal to the stored payload's keys."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    trace_id: str
+    timestamp: str
+    intent: list[str]
+    user_mode: str
+    patient_specific: bool
+    jurisdiction: str
+    jurisdiction_material: bool
+    temporal_sensitivity: str
+    consequence_level: ConsequenceLevel
+    required_source_classes: list[str]
+    required_second_pass: bool
+    retrieval_query_digests: list[str]
+    connectors_used: list[str]
+    source_ids: list[str]
+    evidence_ids: list[str]
+    candidate_claim_ids: list[str]
+    verification_results: dict[str, str]
+    safety_flags: list[str]
+    component_versions: dict[str, str]
+    final_status: AnswerStatus
+    authorization_decision_ids: list[str]

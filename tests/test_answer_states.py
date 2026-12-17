@@ -76,6 +76,7 @@ def test_answer_states_endpoint(monkeypatch):
     _configure(monkeypatch)
     response = TestClient(api.app).get("/v1/answer-states", headers={"Authorization": f"Bearer {TOKEN}"})
     assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
     body = response.json()
     assert body == answer_state_catalogue().model_dump(mode="json")
     assert len(body["entries"]) == len(AnswerStatus)

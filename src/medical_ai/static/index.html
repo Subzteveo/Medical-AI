@@ -127,6 +127,12 @@ button[type=submit]{justify-self:start;background:var(--deep);color:white;border
       <p class="meta">A quote from a study does not prove the study is reliable or suitable for any particular person.</p>
       <div id="boundaries"></div>
     </section>
+    <div id="result-record" class="panel" hidden>
+      <span class="eyebrow">Search record</span>
+      <p id="record-id" class="meta"></p>
+      <p class="meta">The download holds this result exactly as the server returned it, including your search wording. Keep it private if your question mentioned anyone.</p>
+      <button type="button" class="exit" id="export-result">Download this result (JSON)</button>
+    </div>
     <details class="panel">
       <summary>How this search was checked</summary>
       <div id="trace" class="meta"></div>
@@ -462,6 +468,32 @@ function appendClaimSections(item, claim, data, mode) {
   }
 }
 
+// A checked result can be saved as JSON: the response as returned, plus when it was
+// saved and which page version saved it. Unchecked results are never offered.
+const UI_VERSION = 'evidence-atlas-2026-12-17';
+let exportableResult = null;
+function exportPayload(data) { return { ...data, exported_at: new Date().toISOString(), ui_version: UI_VERSION }; }
+function exportFileName(data) {
+  const id = data?.trace?.trace_id;
+  return 'medical-ai-answer-' + (typeof id === 'string' && /^[0-9a-f-]{1,64}$/.test(id) ? id : 'result') + '.json';
+}
+function showResultRecord(data, integrity) {
+  const box = document.getElementById('result-record');
+  exportableResult = integrity ? JSON.parse(JSON.stringify(data)) : null;
+  box.hidden = !exportableResult;
+  document.getElementById('record-id').textContent = exportableResult ? 'Search record: ' + data.trace.trace_id : '';
+}
+document.getElementById('export-result').addEventListener('click', () => {
+  if (!exportableResult) return;
+  const blob = new Blob([JSON.stringify(exportPayload(exportableResult), null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = exportFileName(exportableResult);
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+});
+
 function renderBoundaries(data, integrity) {
   const panel = document.getElementById('boundaries');
   panel.textContent = '';
@@ -504,6 +536,7 @@ form.addEventListener('submit', async (event) => {
   submit.disabled = true;
   statusEl.textContent = 'Searching medical research…';
   result.hidden = true;
+  exportableResult = null;
   answer.textContent = '';
   sources.textContent = '';
   trace.textContent = '';
@@ -589,6 +622,7 @@ form.addEventListener('submit', async (event) => {
       });
     }
     renderBoundaries(data, integrity);
+    showResultRecord(data, integrity);
     if (integrity) {
       const searched = new Set(data.trace.connectors_used.map(name =>
         name === 'biomedical_literature' || name === 'pubmed-eutils' ? 'PubMed' :

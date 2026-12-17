@@ -73,3 +73,9 @@ Each shown finding now carries a six-row panel built only from the returned resp
 ### Mode-aware ordering (C11b)
 
 The "I am a" choice changes only the order of each finding's panels: a medical student sees the supporting passage first (opened), a health professional sees the evidence dimensions first, and a researcher sees the record identifiers (PubMed ID, trial registration and similar, taken from the source record) first. The findings, sources, limits and state are the same in every mode; a browser check compares the shown findings across all three modes for the same search.
+
+### Route `GET /v1/evidence/trace/{trace_id}` and result download (C12)
+
+Pilot-gated, `Cache-Control: no-store`. Returns the stored non-content audit record for one search (`TraceRecordView`); malformed and unknown ids both return 404 `{"detail": "Trace not found"}`. See `ARCHITECTURE_AND_CONTRACTS.md` for the access rule and its open question.
+
+After a result passes the page's integrity checks, a "Search record" panel shows the search's record id and a "Download this result (JSON)" button. The file (`medical-ai-answer-<trace id>.json`) is the response as returned plus `exported_at` and `ui_version`, and it includes the search wording, so the panel asks people to keep it private. Results that fail the checks offer no download. The panel is the same in every mode.

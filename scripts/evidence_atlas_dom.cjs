@@ -50,6 +50,28 @@ async function run() {
         assert.equal(dims[0].textContent.includes('Not recorded'), false);
         assert.equal(document.getElementById('state-next').hidden, false);
         assert.ok(document.getElementById('state-next').textContent.startsWith('Next step: Read the limits'));
+        assert.equal(document.getElementById('result-record').hidden, false);
+        assert.ok(document.getElementById('record-id').textContent.includes(payload.trace.trace_id));
+        // The download is the checked response itself plus two labelled keys, nothing rewritten.
+        const blobs = [], clicks = [];
+        window.URL.createObjectURL = blob => { blobs.push(blob); return 'blob:fixture'; };
+        window.URL.revokeObjectURL = () => {};
+        const anchorClick = window.HTMLAnchorElement.prototype.click;
+        window.HTMLAnchorElement.prototype.click = function () { clicks.push({ download: this.download, href: this.getAttribute('href') }); };
+        document.getElementById('export-result').click();
+        window.HTMLAnchorElement.prototype.click = anchorClick;
+        assert.equal(blobs.length, 1);
+        assert.deepEqual(clicks, [{ download: `medical-ai-answer-${payload.trace.trace_id}.json`, href: 'blob:fixture' }]);
+        assert.equal(blobs[0].type, 'application/json');
+        const text = await new Promise(resolve => { const reader = new window.FileReader(); reader.onload = () => resolve(reader.result); reader.readAsText(blobs[0]); });
+        const exported = JSON.parse(text);
+        assert.equal(typeof exported.exported_at, 'string');
+        assert.ok(!Number.isNaN(Date.parse(exported.exported_at)));
+        assert.equal(typeof exported.ui_version, 'string');
+        const { exported_at: _at, ui_version: _ui, ...rest } = exported;
+        assert.deepEqual(rest, payload, 'export changed the response');
+        assert.equal(exported.use_notice, payload.use_notice);
+        assert.ok(exported.use_notice.includes('research'), 'use notice missing from export');
       } else {
         assert.equal(answer.includes(supportedFixture.claims[0].claim_text), false, 'Invalid claim disclosed');
         assert.equal(state, 'We could not check the source details');
@@ -58,6 +80,7 @@ async function run() {
         assert.ok(document.getElementById('boundaries').textContent.includes('Source details could not be checked'));
         assert.equal(document.querySelectorAll('.dimensions').length, 0);
         assert.ok(document.getElementById('state-next').textContent.startsWith('Next step: Search again.'));
+        assert.equal(document.getElementById('result-record').hidden, true, 'export offered for an unchecked result');
       }
       assert.ok([...document.querySelectorAll('#result a')].every(link => new URL(link.href).protocol === 'https:'));
     } catch (error) { failures.push(name + ': ' + error.message); }

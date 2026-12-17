@@ -96,6 +96,24 @@ async function run() {
         }
       }
       assert.ok(claimsByMode.get(QUESTIONS[0].text).length > 0, `${vp.name}: the supported search showed no finding`);
+      // Researcher download: the saved file is the checked result with its trace id.
+      await search(page, QUESTIONS[0].text, 'researcher');
+      const traceId = (await page.textContent('#record-id')).replace('Search record: ', '').trim();
+      assert.match(traceId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      const [download] = await Promise.all([page.waitForEvent('download'), page.click('#export-result')]);
+      assert.equal(download.suggestedFilename(), `medical-ai-answer-${traceId}.json`);
+      const saved = JSON.parse(fs.readFileSync(await download.path(), 'utf8'));
+      assert.equal(saved.trace.trace_id, traceId);
+      assert.equal(typeof saved.exported_at, 'string');
+      assert.ok(saved.use_notice.includes('research'));
+      const record = await page.evaluate(async id => {
+        const response = await fetch('/v1/evidence/trace/' + id, { credentials: 'same-origin' });
+        return { status: response.status, cache: response.headers.get('cache-control'), body: await response.json() };
+      }, traceId);
+      assert.equal(record.status, 200);
+      assert.equal(record.cache, 'no-store');
+      assert.equal(record.body.trace_id, traceId);
+      assert.equal(JSON.stringify(record.body).toLowerCase().includes(QUESTIONS[0].text.toLowerCase()), false, 'trace record holds the question');
       await search(page, QUESTIONS[0].text, 'clinician');
       const dimensionRows = await page.$$eval('.dimensions dt', nodes => nodes.length);
       assert.ok(dimensionRows >= 6, `${vp.name}: evidence dimensions missing (${dimensionRows} rows)`);
