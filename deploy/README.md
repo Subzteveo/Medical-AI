@@ -49,15 +49,15 @@ Keep it `root:root`, mode `0600`. Generate each secret on the host (for example
 repository, an issue, a pull request, a chat or CI. Set at least:
 
 - `MEDICAL_AI_TRACE_HMAC_KEY` and `MEDICAL_AI_PILOT_SESSION_SECRET` (32 bytes or more each);
-- `MEDICAL_AI_DOMAIN` and `MEDICAL_AI_ACME_EMAIL` (compose refuses to start the edge without them);
+- `MEDICAL_AI_DOMAIN` and `MEDICAL_AI_ACME_EMAIL` (every `docker compose` command, for the app too, refuses to run without them, so each command below passes `--env-file`);
 - `MEDICAL_AI_TRUSTED_PROXY_COUNT=1` and `MEDICAL_AI_PILOT_COOKIE_SECURE=true` (the example's values).
 
 ## First start
 
 ```bash
 cd /opt/medical-ai
-sudo sh -c 'set -a; . /etc/medical-ai/medical-ai.env; set +a; docker compose -f deploy/docker-compose.yml config --quiet'
-sudo docker compose -f deploy/docker-compose.yml build app
+sudo docker compose --env-file /etc/medical-ai/medical-ai.env -f deploy/docker-compose.yml config --quiet
+sudo docker compose --env-file /etc/medical-ai/medical-ai.env -f deploy/docker-compose.yml build app
 sudo cp deploy/medical-ai.service /etc/systemd/system/medical-ai.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now medical-ai
@@ -74,7 +74,8 @@ inside the app container; it prints the code once on standard output and stores 
 its digest:
 
 ```bash
-sudo docker compose -f /opt/medical-ai/deploy/docker-compose.yml exec app \
+sudo docker compose --env-file /etc/medical-ai/medical-ai.env \
+  -f /opt/medical-ai/deploy/docker-compose.yml exec app \
   medical-ai-admin invite --allowlist /var/lib/medical-ai/pilot_access.json \
   --participant-id tester-01 --credential-id tester-01-c1 --ttl-days 14
 ```
@@ -87,8 +88,8 @@ restart.
 
 - Start and stop of the unit: `journalctl -u medical-ai`.
 - App structured logs (no questions, tokens or cookies):
-  `docker compose -f /opt/medical-ai/deploy/docker-compose.yml logs app`.
-- Caddy access and certificate logs: `docker compose ... logs caddy`.
+  `sudo docker compose --env-file /etc/medical-ai/medical-ai.env -f /opt/medical-ai/deploy/docker-compose.yml logs app`.
+- Caddy access and certificate logs: the same command with `logs caddy`.
 
 ## Stopping and rolling back
 

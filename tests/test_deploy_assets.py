@@ -382,3 +382,36 @@ def test_env_example_documents_compose_only_edge_names():
     assert all(values[name] == "" for name in COMPOSE_ONLY_NAMES)
     text = ENV_EXAMPLE.read_text(encoding="utf-8")
     assert "MEDICAL_AI_TRUSTED_PROXY_COUNT=1" in text
+
+
+# ------------------------------------------- compose interpolation inputs (C7)
+
+ENV_FILE_FLAG = "--env-file /etc/medical-ai/medical-ai.env"
+
+
+def _required_compose_settings() -> set[str]:
+    return set(re.findall(r"\$\{([A-Z0-9_]+):\?", COMPOSE.read_text(encoding="utf-8")))
+
+
+def test_compose_requires_exactly_the_documented_compose_only_settings():
+    assert _required_compose_settings() == COMPOSE_ONLY_NAMES
+
+
+def test_ci_container_smoke_supplies_every_required_compose_setting():
+    # Compose interpolates every service for every command, so a smoke job that omits a
+    # required edge setting cannot even run `config` or `up app`.
+    smoke = yaml.safe_load(CI_WORKFLOW.read_text(encoding="utf-8"))["jobs"]["container-smoke"]
+    script = "\n".join(step.get("run", "") for step in smoke["steps"])
+    compose_lines = [line for line in script.splitlines() if line.strip().startswith("COMPOSE=")]
+    assert compose_lines and all(ENV_FILE_FLAG in line for line in compose_lines), compose_lines
+    for name in sorted(_required_compose_settings()):
+        assert f'echo "{name}=' in script, name
+
+
+def test_operator_guide_compose_commands_read_the_environment_file():
+    # An invocation is `docker compose` followed by a flag; prose mentions are not commands.
+    commands = [line for line in DEPLOY_README.read_text(encoding="utf-8").splitlines()
+                if re.search(r"docker compose -", line)]
+    assert len(commands) >= 4, commands  # config, build, exec (invite) and logs
+    for line in commands:
+        assert ENV_FILE_FLAG in line, line
