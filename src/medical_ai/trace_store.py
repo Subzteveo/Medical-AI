@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
+import secrets
 import sqlite3
 import stat
 import sys
@@ -13,6 +16,23 @@ from .schemas import ExecutionTrace
 
 class TraceStoreUnavailable(RuntimeError):
     """The trace database cannot be opened safely. Messages never contain a path."""
+
+
+# Same key source as the query digests (engine._digest_query), read per call rather than at
+# import so a changed environment is honoured. Without a configured key a per-process random
+# key is used: records made before a restart then stop matching any owner (they answer 404).
+_FALLBACK_OWNER_KEY = secrets.token_bytes(32)
+
+
+def trace_owner_digest(participant_id: str) -> str:
+    """Keyed digest naming the participant whose search made a trace. Never the raw id.
+
+    The ``trace-owner:`` prefix keeps it different from a query digest of the same text.
+    """
+
+    key = os.getenv("MEDICAL_AI_TRACE_HMAC_KEY", "").encode("utf-8") or _FALLBACK_OWNER_KEY
+    message = ("trace-owner:" + participant_id).encode("utf-8")
+    return "hmac-sha256:" + hmac.new(key, message, hashlib.sha256).hexdigest()
 
 
 def _effective_uid() -> int | None:
@@ -84,8 +104,25 @@ class SQLiteTraceStore:
                     )
                     """
                 )
+                self._ensure_owner_column(db)
         except sqlite3.Error as exc:
             raise TraceStoreUnavailable("Trace store unavailable") from exc
+
+    @staticmethod
+    def _ensure_owner_column(db: sqlite3.Connection) -> None:
+        """Add ``owner_digest`` to a database written by an earlier build. Existing rows stay NULL."""
+
+        def present() -> bool:
+            return any(row[1] == "owner_digest" for row in db.execute("PRAGMA table_info(execution_traces)"))
+
+        if present():
+            return
+        try:
+            db.execute("ALTER TABLE execution_traces ADD COLUMN owner_digest TEXT")
+        except sqlite3.OperationalError:
+            # Another worker added it between the check and the statement.
+            if not present():
+                raise
 
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path)
@@ -125,9 +162,33 @@ class SQLiteTraceStore:
             )
 
     def get(self, trace_id: str) -> dict | None:
+        """Internal read with no owner check. Request handlers must use ``get_for_owner``."""
+
         with self._connect() as db:
             row = db.execute("SELECT payload_json FROM execution_traces WHERE trace_id = ?", (trace_id,)).fetchone()
         return json.loads(row[0]) if row else None
+
+    def assign_owner(self, trace_id: str, owner_digest: str) -> None:
+        """Record who made a trace. Only a trace with no owner yet is changed; an owner is never replaced."""
+
+        with closing(self._connect()) as db, db:
+            db.execute(
+                "UPDATE execution_traces SET owner_digest = ? WHERE trace_id = ? AND owner_digest IS NULL",
+                (owner_digest, trace_id),
+            )
+
+    def get_for_owner(self, trace_id: str, *, owner_digest: str) -> dict | None:
+        """The record only when its stored owner is ``owner_digest``. A trace with no owner is nobody's."""
+
+        with closing(self._connect()) as db:
+            row = db.execute(
+                "SELECT payload_json, owner_digest FROM execution_traces WHERE trace_id = ?", (trace_id,)
+            ).fetchone()
+        if row is None or row[1] is None:
+            return None
+        if not hmac.compare_digest(str(row[1]).encode("utf-8"), owner_digest.encode("utf-8")):
+            return None
+        return json.loads(row[0])
 
     def delete_older_than(self, cutoff: datetime) -> int:
         """Delete traces recorded before ``cutoff`` and return how many were deleted.

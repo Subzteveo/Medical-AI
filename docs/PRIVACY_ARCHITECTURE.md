@@ -27,9 +27,11 @@ Application-level identity/access control is implemented in engineering candidat
 - Expiry, revocation and credential ID are rechecked against the current allowlist on
   every protected request. Changing those values therefore invalidates an existing
   session rather than waiting only for cookie expiry.
-- The active participant ID exists in request state for authorization. It is not
-  currently persisted in the medical execution-trace database. That avoids silently
-  expanding audit-data retention before operator/retention decisions are approved.
+- The active participant ID exists in request state for authorization. The raw
+  participant ID is not persisted in the medical execution-trace database. Since
+  17 December 2026 (owner decision D2) a trace stores a keyed digest of the ID of the
+  participant whose search made it, so that only that participant can read the
+  record; see "Trace ownership" below.
 - `/v1/evidence/query`, `/docs` and `/openapi.json` are protected. The root route
   serves only a login shell before authentication. `/health` is intentionally public
   and returns bounded liveness/version metadata. `/health/ready` is also public and returns
@@ -86,3 +88,10 @@ The workbench and access page load no third-party assets: their content security
 - Trace records can be deleted by age with `medical-ai-admin purge-traces`. The owner approved 90 days as the default retention. No timer is enabled on any host, so no retention is being enforced anywhere yet.
 - `medical-ai-admin backup` and `restore` copy the trace database only. Pilot sessions and the allowlist are not part of a backup.
 - Limits (unproven): no host has run the purge or a restore; backup storage, encryption and access are undecided; a file system that ignores permission changes would leave the file as it was; this is an engineering control, not a privacy-compliance or records-retention claim.
+
+## Trace ownership — 17 December 2026 candidate
+
+- Owner decision D2 (17 December 2026): a trace record is readable only by the participant whose search made it.
+- The trace store keeps `owner_digest`, a keyed HMAC-SHA256 of the participant id (key `MEDICAL_AI_TRACE_HMAC_KEY`, domain-separated from the query digests). It is a non-content identifier in the same class as the existing query digests. It is never returned by any endpoint. The raw participant id is not stored.
+- Another participant's record, a record with no owner and an unknown id answer the same 404.
+- Limits (unproven): the digest links a participant to their searches for as long as the trace is retained (90 days if the owner enables the purge timer; none is enabled), so it expands the audit data kept per participant; anyone with the database file and the key can recompute it; changing or losing the key orphans old records, which then answer 404; this is an engineering control, not a privacy-compliance claim.

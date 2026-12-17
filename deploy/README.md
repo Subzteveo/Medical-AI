@@ -120,6 +120,11 @@ Backups cover the trace database only. Pilot sessions and the invitation allowli
 never backed up or restored by this tool: after a restore, people sign in again and the
 allowlist stays in the owner's separate custody.
 
+A trace record can be read only by the participant whose search made it. The owner is
+kept as a keyed digest, so a restore must run with the same `MEDICAL_AI_TRACE_HMAC_KEY`:
+with a different key, or from a backup made before owners were recorded, the restored
+records answer 404 to everyone.
+
 Back up (the file stays in the state directory, which is owner-only):
 
 ```bash

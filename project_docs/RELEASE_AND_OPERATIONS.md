@@ -65,4 +65,6 @@ The owner approved 90 days as the default trace retention. The tooling exists an
 | Back up | `medical-ai-admin backup --trace-db PATH --out PATH` | Consistent owner-only copy of the trace database only. Refuses an existing destination. |
 | Restore | `medical-ai-admin restore --backup PATH --trace-db PATH` | Verifies the backup, writes a new owner-only file. Refuses an existing target. |
 
+Trace records are readable only by the participant whose search made them (owner decision D2, 17 December 2026). The owner is stored as a keyed digest, so a restore needs the same `MEDICAL_AI_TRACE_HMAC_KEY`; with another key, or from a backup made before owners were recorded, restored records answer 404 to everyone.
+
 Scope limits: backups hold the trace database only. Pilot sessions and the invitation allowlist are never copied or restored by this tool. Off-host copies, backup encryption, a backup schedule, who may restore and how long backups are kept are unresolved owner decisions. The app tightens the trace database file to owner-only when it opens it and refuses a symlink, a non-regular file or a file owned by another user. See `deploy/README.md` for the commands and the optional daily purge units.
