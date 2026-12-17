@@ -101,6 +101,12 @@ def _save(path: str, participants: Sequence[PilotParticipant]) -> None:
         raise AdminError("allowlist file could not be written") from exc
 
 
+def write_allowlist(path: str, participants: Sequence[PilotParticipant]) -> None:
+    """Public form of the validated, atomic, owner-only allowlist writer."""
+
+    _save(path, participants)
+
+
 def _expiry_from(args: argparse.Namespace) -> datetime | None:
     expires_at: str | None = args.expires_at
     ttl_days: int | None = args.ttl_days
