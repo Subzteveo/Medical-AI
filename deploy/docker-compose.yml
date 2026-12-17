@@ -1,9 +1,10 @@
-# Medical AI evidence workbench - application service only (chunk C3).
+# Medical AI evidence workbench - application service (chunk C3) and Caddy TLS edge (C7).
 #
-# Status: proposed deployment asset. The TLS edge (Caddy), the systemd unit and
-# the operator README arrive in chunk C7. Nothing here authorises exposing the
-# service publicly: the app publishes no host port and is reachable only from the
-# compose network or by `docker compose exec`.
+# Status: proposed deployment asset. Nothing here authorises exposing the service
+# publicly: see deploy/README.md. The app publishes no host port; only the Caddy
+# edge does (80 and 443), and it forwards to the app over the compose network.
+# Started and stopped by deploy/medical-ai.service, which loads the environment
+# file below so that compose can fill in MEDICAL_AI_DOMAIN and MEDICAL_AI_ACME_EMAIL.
 #
 # Layout expected on the host (see deploy/medical-ai.env.example):
 #   /etc/medical-ai/medical-ai.env   root:root 0600, never tracked in the repository
@@ -31,3 +32,34 @@ services:
     expose:
       - "8000"
     restart: unless-stopped
+
+  caddy:
+    image: caddy:2.10.2-alpine
+    depends_on:
+      - app
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    # Only the two edge settings; the app's secrets are not given to the edge.
+    environment:
+      MEDICAL_AI_DOMAIN: ${MEDICAL_AI_DOMAIN:?set MEDICAL_AI_DOMAIN in /etc/medical-ai/medical-ai.env}
+      MEDICAL_AI_ACME_EMAIL: ${MEDICAL_AI_ACME_EMAIL:?set MEDICAL_AI_ACME_EMAIL in /etc/medical-ai/medical-ai.env}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:
