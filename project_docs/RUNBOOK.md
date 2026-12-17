@@ -208,6 +208,12 @@ longer search.
 An entry is never removed by a command: `revoke` marks it. An expired invitation stops
 working at its expiry time without any action.
 
+Never reuse a participant id, even after `revoke` or expiry. Trace records belong to the
+participant id, so a different person who is later given an id that someone else used can
+open that person's trace records (they hold no question wording, but they do show when
+searches were made and how each ended). `invite` refuses a duplicate id; hand-editing the
+allowlist file does not. Give every new person a new id.
+
 ## Incident handling
 
 The owner names the person who decides, and the contact testers use, before the first
@@ -253,10 +259,15 @@ Steps:
 2. Do not put the wording, or anything that identifies the patient, in an issue, a pull
    request, a chat, a log or a ticket. Describe the incident by time, participant id and
    record id only.
-3. Read the trace record's status for that search. If the answer state shows the
-   patient-detail block, the wording did not reach a source. Any other state means the
-   wording may have been sent as search terms, and the app cannot recall it from those
-   services. Tell the owner so.
+3. Work out whether the wording left the app, by asking the participant what the page
+   showed. A question the detector blocks gets the headline "This question is not
+   supported here" and the line that the request appears to contain patient-specific or
+   identifying health information and was not sent to public evidence connectors; then the
+   wording did not reach a source. In any other case, or if you cannot tell, assume the
+   wording was sent as search terms to NCBI E-utilities or ClinicalTrials.gov, and know
+   that the app cannot recall it from those services. Trace records are readable only by
+   the participant who made them, so the runbook gives the operator no way to look one up.
+   Tell the owner what you found.
 4. There is no command that deletes one trace record: `purge-traces` removes records by
    age only. The record holds no wording, so there is nothing to scrub in it, and the
    owner decides whether an earlier purge is warranted.

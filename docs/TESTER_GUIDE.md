@@ -63,8 +63,9 @@ Please do not post a downloaded file anywhere public.
 ## Sources tab and the record number
 
 The Sources tab lists what the tool searches and what it does not. The record number under
-a result names that one search. Quote it when you report a problem. Records are private to
-the person whose search made them.
+a result names that one search. Quote it when you report a problem. Other testers cannot
+see your records. The people running the test can reach the stored records, which hold no
+search wording.
 
 ## Reporting a problem
 

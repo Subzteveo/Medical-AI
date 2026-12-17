@@ -216,3 +216,27 @@ def test_trace_route_never_uses_the_unscoped_read(monkeypatch):
     monkeypatch.setattr(SQLiteTraceStore, "get", forbidden)
     assert client.get(f"/v1/evidence/trace/{trace_id}", headers=_headers(TOKEN)).status_code == 200
     assert client.get(f"/v1/evidence/trace/{trace_id}", headers=_headers(OTHER_TOKEN)).status_code == 404
+
+
+def test_withheld_answer_trace_is_readable_by_its_owner(monkeypatch):
+    """The fail-closed path saves a second trace with a new id; that is the id the page shows."""
+    from medical_ai import engine as engine_module
+
+    _configure_pair(monkeypatch)
+    monkeypatch.setattr(
+        engine_module.EvidenceEngine,
+        "revalidate_output",
+        lambda self, answer: self._withhold_output(
+            answer.trace, AnswerStatus.PROVENANCE_INCOMPLETE, "OUTPUT_PROVENANCE_REJECTED"
+        ),
+    )
+    client = TestClient(api.app)
+    answer = client.post("/v1/evidence/query", headers=_headers(TOKEN), json={"question": QUESTION, "user_mode": "researcher"})
+    assert answer.status_code == 200
+    assert answer.json()["status"] == AnswerStatus.PROVENANCE_INCOMPLETE.value  # the withhold branch really ran
+    shown_id = answer.json()["trace"]["trace_id"]
+    mine = client.get(f"/v1/evidence/trace/{shown_id}", headers=_headers(TOKEN))
+    assert mine.status_code == 200, "the record number shown on a withheld answer must open for its owner"
+    assert mine.json()["final_status"] == AnswerStatus.PROVENANCE_INCOMPLETE.value
+    assert client.get(f"/v1/evidence/trace/{shown_id}", headers=_headers(OTHER_TOKEN)).status_code == 404
+

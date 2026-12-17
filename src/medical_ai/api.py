@@ -490,7 +490,11 @@ async def query(
     engine = build_engine()
     answer = await engine.answer(req.question, user_mode=req.user_mode, jurisdiction=req.jurisdiction, limit=req.limit)
     # The trace was saved by the engine without an owner; tie it to this participant (never replaces one).
-    SQLiteTraceStore(TRACE_DB).assign_owner(
-        answer.trace.trace_id, trace_owner_digest(participant.participant_id)
-    )
-    return engine.revalidate_output(answer)
+    store = SQLiteTraceStore(TRACE_DB)
+    owner = trace_owner_digest(participant.participant_id)
+    store.assign_owner(answer.trace.trace_id, owner)
+    checked = engine.revalidate_output(answer)
+    if checked.trace.trace_id != answer.trace.trace_id:
+        # The fail-closed path saves a second trace under a new id, and that is the id the page shows.
+        store.assign_owner(checked.trace.trace_id, owner)
+    return checked

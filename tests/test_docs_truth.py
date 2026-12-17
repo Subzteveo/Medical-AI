@@ -33,6 +33,11 @@ def _text(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def _flat(path: Path) -> str:
+    """Lower-cased text with line wraps collapsed, so a wrapped phrase still matches."""
+    return " ".join(_text(path).split()).lower()
+
+
 def test_every_api_route_is_documented():
     document = _text(ARCHITECTURE)
     schema_routes = 0
@@ -164,3 +169,31 @@ def test_source_map_records_the_live_probe_without_adding_authorities():
     for planned in ("TGA", "PBS"):
         row = next(line for line in text.splitlines() if line.startswith(f"| {planned} "))
         assert "Not implemented" in row, row
+
+
+def test_deploy_guide_does_not_say_a_restore_signs_people_out():
+    text = " ".join(_text(ROOT / "deploy" / "README.md").split())
+    assert "people sign in again" not in text, "sessions live in a separate file that a trace restore never touches"
+    assert "does not sign anyone out" in text
+    assert "MEDICAL_AI_PILOT_SESSION_SECRET" in text.split("does not sign anyone out", 1)[1][:200]
+
+
+def test_runbook_warns_never_to_reuse_a_participant_id():
+    text = _flat(RUNBOOK)
+    # Trace ownership follows the participant id, so a reused id hands one person's records to another.
+    assert "never reuse a participant id" in text
+    assert "trace records" in text.split("never reuse a participant id", 1)[1][:400]
+
+
+def test_runbook_accidental_patient_steps_use_only_tools_the_runbook_documents():
+    text = _flat(RUNBOOK)
+    # Trace records are owner-only, so an operator cannot "read the record's status" with any documented tool.
+    assert "read the trace record" not in text
+    assert "assume the wording was sent" in text
+
+
+def test_tester_guide_does_not_overstate_record_privacy():
+    text = _flat(GUIDE)
+    assert "private to the person whose search made them" not in text
+    assert "other testers cannot see your records" in text
+

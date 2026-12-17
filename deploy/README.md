@@ -117,8 +117,10 @@ one file:
   and writes it to a new owner-only file. It refuses an existing target.
 
 Backups cover the trace database only. Pilot sessions and the invitation allowlist are
-never backed up or restored by this tool: after a restore, people sign in again and the
-allowlist stays in the owner's separate custody.
+never backed up or restored by this tool: they live in separate files, and `backup` and
+`restore` refuse a file that holds anything other than the trace table. A restore therefore
+does not sign anyone out; to end every session, rotate `MEDICAL_AI_PILOT_SESSION_SECRET`.
+The allowlist stays in the owner's separate custody.
 
 A trace record can be read only by the participant whose search made it. The owner is
 kept as a keyed digest, so a restore must run with the same `MEDICAL_AI_TRACE_HMAC_KEY`:

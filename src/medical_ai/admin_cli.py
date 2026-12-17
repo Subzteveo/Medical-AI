@@ -234,15 +234,22 @@ def _check_trace_database(path: Path) -> None:
     try:
         with closing(sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True)) as db:
             verdict = db.execute("PRAGMA integrity_check").fetchone()
-            table = db.execute(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (TRACE_TABLE,)
-            ).fetchone()
+            tables = {
+                row[0]
+                for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+                )
+            }
     except sqlite3.Error as exc:
         raise AdminError("not a readable trace database") from exc
     if verdict is None or verdict[0] != "ok":
         raise AdminError("trace database failed its integrity check")
-    if table is None:
+    if TRACE_TABLE not in tables:
         raise AdminError("file does not contain the trace table")
+    if tables != {TRACE_TABLE}:
+        # Backups cover the trace table only. A file that also holds anything else (for example session
+        # data, if the session store was pointed at this file) is refused rather than copied or restored.
+        raise AdminError("file holds data other than the trace table; refusing to copy it")
 
 
 def _create_private_file(path: Path) -> None:

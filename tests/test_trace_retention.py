@@ -267,6 +267,30 @@ def test_backup_contains_only_trace_table(tmp_path: Path):
     assert _tables(out) == ["execution_traces"]
 
 
+def _add_session_table(path: Path) -> None:
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE pilot_sessions (session_id_digest TEXT PRIMARY KEY, participant_id TEXT NOT NULL)")
+        db.execute("INSERT INTO pilot_sessions VALUES ('digest-1', 'participant-in-the-clear')")
+
+
+def test_backup_refuses_a_database_that_also_holds_session_data(tmp_path: Path):
+    # A misconfigured install that points the session store at the trace file must not put
+    # participant ids or live sessions into a backup (they could be restored later).
+    path = _seeded(tmp_path)
+    _add_session_table(path)
+    out = tmp_path / "backup.sqlite3"
+    assert admin_cli.main(["backup", "--trace-db", str(path), "--out", str(out)]) == 1
+    assert not out.exists()
+
+
+def test_restore_refuses_a_backup_that_also_holds_session_data(tmp_path: Path):
+    backup = _seeded(tmp_path)
+    _add_session_table(backup)
+    target = tmp_path / "restored" / "traces.sqlite3"
+    assert admin_cli.main(["restore", "--backup", str(backup), "--trace-db", str(target)]) == 1
+    assert not target.exists()
+
+
 def test_restore_refuses_existing_target(tmp_path: Path):
     path = _seeded(tmp_path)
     backup = tmp_path / "backup.sqlite3"

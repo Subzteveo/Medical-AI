@@ -69,7 +69,7 @@ Calls made while executing the plan:
 
 | Check | Result |
 |---|---|
-| `python -m pytest -p no:warnings` | **755 passed** (744 before this task; +11) |
+| `python -m pytest -p no:warnings` | **762 passed** (744 before this task; 755 when the task's commit was made; +7 from the review fix pass in section 6) |
 | Type-safety gate (strict Pyright, influence-boundary guard) | passed, 0 errors |
 | `verify_source_checksums.py`, `check_repo_hygiene.py`, `verify_package_policies.py` | passed (after the manifest update) |
 | Alpha3 harness | ran; 4/4 required passed, 2 blocked, 3 unproven (unchanged) |
@@ -83,3 +83,21 @@ Calls made while executing the plan:
 - **No per-record delete and no allowlist-entry removal command exist.** Backups are outside the 90-day purge. Log retention and off-host backups are undecided.
 - HawkScan did not run: the environment has no API key, CLI or Docker daemon (blocked).
 - The Australian authority kernel (C9), the high-consequence rule and the influence gate were not touched.
+
+## 6. Final whole-branch review and fix pass
+
+One fresh reviewer read the whole branch (`6035f82..7699a7a`, 21 commits, including the work already merged in PR #70) against the plan, the spec, the plan's Review Focus and the ledger rulings. It found **no Critical issue** and could not read another participant's record by any path it tried. Fable was the first choice for the review but needs usage credits this account does not have, so Opus 5.5 reviewed.
+
+Fixed in one pass, each with a test seen failing first (suite 762 passed afterwards):
+
+| Finding (re-graded by effect) | Fix | Test |
+|---|---|---|
+| Important: a withheld answer is saved as a second trace with a new id, which never got an owner, so the record number the page shows answered 404 to its own participant | The query route also assigns the owner to the returned answer's trace id | `test_withheld_answer_trace_is_readable_by_its_owner` |
+| Important: `test_backup_contains_only_trace_table` could not fail, and a session store pointed at the trace file would have put participant ids into every backup | `backup` and `restore` refuse any file that holds a table other than `execution_traces` | `test_backup_refuses_a_database_that_also_holds_session_data`, `test_restore_refuses_a_backup_that_also_holds_session_data` |
+| Important: the deploy guide said people sign in again after a restore; a trace restore never touches sessions | Reworded; rotating `MEDICAL_AI_PILOT_SESSION_SECRET` is named as the way to end every session | `test_deploy_guide_does_not_say_a_restore_signs_people_out` |
+| Re-graded Minor to Important: trace ownership follows the participant id, so a hand-edited allowlist that gives an old id to a new person hands them the earlier person's trace records. The Task 4 ruling understated this | Runbook: never reuse a participant id | `test_runbook_warns_never_to_reuse_a_participant_id` |
+| Re-graded Minor to Important: the runbook's patient-details step told the operator to read a trace record, which owner-only records do not allow | Step rewritten: ask the participant what the page showed, otherwise assume the wording was sent | `test_runbook_accidental_patient_steps_use_only_tools_the_runbook_documents` |
+| Re-graded Minor to Important: the tester guide called records private to the participant while an operator with the file can read them | "Other testers cannot see your records; the people running the test can reach the stored records" | `test_tester_guide_does_not_overstate_record_privacy` |
+
+Deferred as Minor, not fixed: `/docs` allows all of `cdn.jsdelivr.net` for scripts; bearer-token checks on `/v1/*` are not rate-limited and each 401 re-reads the allowlist; `backup` follows a symlinked source and `purge-traces` pointed at a wrong SQLite file adds the trace table and column to it; the keyboard check accepts any non-`none` box-shadow as a focus indicator and can pass without one; the trace directory is made 0700 only when the store creates it; the live-smoke workflow installs with `pip install -e .` rather than the lock file.
+
