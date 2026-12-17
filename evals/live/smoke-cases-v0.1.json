@@ -1,0 +1,11 @@
+{
+  "schema": "live-smoke-cases/1",
+  "cases": [
+    {"case_id": "lit-01", "source_class": "biomedical_literature", "query": "What is the function of insulin in glucose metabolism?"},
+    {"case_id": "lit-02", "source_class": "biomedical_literature", "query": "What is the global prevalence of type 2 diabetes in adults?"},
+    {"case_id": "lit-03", "source_class": "biomedical_literature", "query": "What is known about sleep duration and academic performance in university students?"},
+    {"case_id": "lit-04", "source_class": "biomedical_literature", "query": "How is iron deficiency anaemia defined in women of reproductive age?"},
+    {"case_id": "trial-01", "source_class": "clinical_trial_registry", "query": "Find clinical trials of exercise for knee osteoarthritis"},
+    {"case_id": "trial-02", "source_class": "clinical_trial_registry", "query": "Are there recruiting clinical trials on sleep and memory in older adults?"}
+  ]
+}

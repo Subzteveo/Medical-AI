@@ -1,0 +1,52 @@
+name: Live source smoke (manual)
+
+# Manual only. Asks PubMed and ClinicalTrials.gov a handful of synthetic questions and
+# uploads counts and status classes. It never uploads a question, passage, answer or
+# error text. A run is executed evidence that the sources answered, not validation.
+# NCBI_EMAIL and NCBI_API_KEY are optional repository secrets; creating them is the
+# owner's action, and the run works without them at the unauthenticated rate.
+
+on:
+  workflow_dispatch:
+    inputs:
+      through_engine:
+        description: Also send each question through the engine and report the answer status
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  live-source-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the project
+        run: python -m pip install -e .
+      - name: Probe the sources with synthetic questions
+        env:
+          NCBI_EMAIL: ${{ secrets.NCBI_EMAIL }}
+          NCBI_API_KEY: ${{ secrets.NCBI_API_KEY }}
+          THROUGH_ENGINE: ${{ inputs.through_engine }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/live-smoke"
+          flags=""
+          if [ "$THROUGH_ENGINE" = "true" ]; then flags="--through-engine"; fi
+          python -m medical_ai.evals.live_source_smoke \
+            --cases evals/live/smoke-cases-v0.1.json \
+            --json-out "$RUNNER_TEMP/live-smoke/live-source-smoke.json" $flags
+      - name: Upload counts and status classes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-source-smoke-${{ github.sha }}
+          path: ${{ runner.temp }}/live-smoke/live-source-smoke.json
+          if-no-files-found: ignore
+          retention-days: 30
