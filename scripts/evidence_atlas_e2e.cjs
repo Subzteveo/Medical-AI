@@ -85,9 +85,14 @@ async function run() {
         for (const question of QUESTIONS) {
           const state = await search(page, question.text, mode);
           assert.equal(state, question.state, `${vp.name}/${mode}: ${question.text}`);
+          // The real /v1/answer-states catalogue supplies the next step for every state.
+          const next = (await page.textContent('#state-next')).trim();
+          assert.ok(next.startsWith('Next step: '), `${vp.name}/${mode}: no next step for ${question.state}`);
         }
       }
       await search(page, QUESTIONS[0].text, 'clinician');
+      const dimensionRows = await page.$$eval('.dimensions dt', nodes => nodes.length);
+      assert.ok(dimensionRows >= 6, `${vp.name}: evidence dimensions missing (${dimensionRows} rows)`);
       await page.screenshot({ path: path.join(OUT, `${vp.name}-result.png`), fullPage: true });
 
       const layout = await page.evaluate(() => {

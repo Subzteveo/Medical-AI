@@ -32,7 +32,8 @@ from .connectors.pubmed import PubMedConnector
 from .connectors.clinical_trials import ClinicalTrialsConnector
 from .engine import EvidenceEngine
 from .influence import InfluenceController
-from .api_models import SourceDirectory
+from .answer_states import answer_state_catalogue
+from .api_models import AnswerStateCatalogue, SourceDirectory
 from .authority_resolver import AuthorityResolver, mapped_source_classes
 from .trace_store import SQLiteTraceStore
 from .session_store import SessionStoreUnavailable
@@ -444,6 +445,11 @@ def protected_docs(_participant=Depends(require_pilot_participant)):
 def sources(response: Response, _participant=Depends(require_pilot_participant)) -> SourceDirectory:
     response.headers["Cache-Control"] = "no-store"
     return build_source_directory(build_connectors(), mapped_source_classes())
+
+
+@app.get("/v1/answer-states", response_model=AnswerStateCatalogue)
+def answer_states(_participant=Depends(require_pilot_participant)) -> AnswerStateCatalogue:
+    return answer_state_catalogue()
 
 
 @app.post("/v1/evidence/query", response_model=EvidenceAnswer)

@@ -13,7 +13,7 @@ async function run() {
   virtualConsole.on('jsdomError', error => errors.push(error.message));
   let payload;
   const dom = new JSDOM(html, { url: 'https://fixture.invalid/', runScripts: 'dangerously', virtualConsole,
-    beforeParse(window) { window.fetch = async () => ({ ok: true, json: async () => structuredClone(payload) }); },
+    beforeParse(window) { window.fetch = async url => ({ ok: true, json: async () => structuredClone(url === '/v1/answer-states' ? fixtures.answer_states : payload) }); },
   });
   const { window } = dom, document = window.document;
   for (const name of ['positive', ...Object.keys(mutations)]) {
@@ -40,12 +40,24 @@ async function run() {
         assert.ok(document.getElementById('boundaries').textContent.includes('Study quality not assessed'));
         assert.ok(document.getElementById('boundaries').textContent.includes('Australian medicine rules not checked'));
         assert.ok(document.getElementById('boundaries').textContent.includes('Not a complete comparison of studies'));
+        const dims = [...document.querySelectorAll('.dimensions')];
+        assert.equal(dims.length, payload.claims.length);
+        assert.deepEqual([...dims[0].querySelectorAll('dt')].map(dt => dt.textContent),
+          ['Source authority', 'Region of the evidence', 'Type of evidence', 'Source date status', 'Quoted words', 'Display check']);
+        assert.ok(dims[0].textContent.includes('Matched the source passage word for word'));
+        assert.ok(dims[0].textContent.includes('Allowed by the recorded checks'));
+        assert.ok(dims[0].textContent.includes(payload.sources[0].authority));
+        assert.equal(dims[0].textContent.includes('Not recorded'), false);
+        assert.equal(document.getElementById('state-next').hidden, false);
+        assert.ok(document.getElementById('state-next').textContent.startsWith('Next step: Read the limits'));
       } else {
         assert.equal(answer.includes(supportedFixture.claims[0].claim_text), false, 'Invalid claim disclosed');
         assert.equal(state, 'We could not check the source details');
         assert.equal(document.querySelectorAll('#sources a').length, 0);
         assert.equal(document.querySelectorAll('.passport').length, 0);
         assert.ok(document.getElementById('boundaries').textContent.includes('Source details could not be checked'));
+        assert.equal(document.querySelectorAll('.dimensions').length, 0);
+        assert.ok(document.getElementById('state-next').textContent.startsWith('Next step: Search again.'));
       }
       assert.ok([...document.querySelectorAll('#result a')].every(link => new URL(link.href).protocol === 'https:'));
     } catch (error) { failures.push(name + ': ' + error.message); }
@@ -89,6 +101,14 @@ async function run() {
   assert.equal(document.getElementById('state-code').textContent, ({ ANSWER_SUPPORTED_WITH_QUALIFICATIONS: 'Research found, with important limits', EVIDENCE_INSUFFICIENT: 'Not enough information to answer', HIGH_CONSEQUENCE_VERIFICATION_FAILED: 'We cannot verify this safety-related question', NO_AUTHORITATIVE_SOURCE: 'We could not find a suitable source' })[payload.status]);
   assert.ok(document.querySelector('.passport').textContent.includes('Read the supporting passage'));
   assert.equal(document.querySelector('.passport').textContent.includes('Evidence certainty:'), false);
+  // Missing recorded values read "Not recorded", never a guessed value.
+  payload = structuredClone(supportedFixture);
+  delete payload.sources[0].authority;
+  payload.claims[0].freshness_status = 'SOMETHING_NEW';
+  document.getElementById('query-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+  await new Promise(resolve => setImmediate(resolve));
+  const gaps = [...document.querySelectorAll('.dimensions dd')].filter(dd => dd.textContent === 'Not recorded').length;
+  assert.equal(gaps, 2, 'missing authority and unknown freshness must read Not recorded');
   // Sources tab: keeps the built-in cards on failure or malformed data, then shows
   // the live directory when the server returns one.
   const directoryFixture = {
@@ -140,6 +160,19 @@ async function run() {
     assert.ok(window.safeSourceUrl(url), 'Permitted HTTPS link rejected');
   }
   dom.window.close();
+  // Without the catalogue the banner keeps its built-in headline and shows no next step.
+  const offline = new JSDOM(html, { url: 'https://fixture.invalid/', runScripts: 'dangerously', virtualConsole,
+    beforeParse(window) { window.fetch = async url => url === '/v1/answer-states'
+      ? ({ ok: false, status: 500, json: async () => ({}) })
+      : ({ ok: true, json: async () => structuredClone(supportedFixture) }); },
+  });
+  offline.window.document.getElementById('question').value = 'Synthetic offline catalogue fixture';
+  offline.window.document.getElementById('query-form').dispatchEvent(new offline.window.Event('submit', { cancelable: true }));
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(offline.window.document.getElementById('state-code').textContent, 'Research found, with important limits');
+  assert.equal(offline.window.document.getElementById('state-next').hidden, true);
+  offline.window.close();
   assert.deepEqual(errors, [], 'Unhandled page errors');
   assert.deepEqual(failures, [], 'DOM provenance regressions');
   console.log(`DOM QA passed: ${Object.keys(mutations).length} invalid responses withheld, valid positive control, ${unsafeUrls.length} unsafe-link controls.`);

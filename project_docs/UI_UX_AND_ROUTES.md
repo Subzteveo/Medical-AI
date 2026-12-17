@@ -61,3 +61,11 @@ Additions on branch `claude/modest-newton-f2bypr`; release remains NO-GO.
 Protected by the pilot gate, `Cache-Control: no-store`. Returns a `SourceDirectory` (`src/medical_ai/api_models.py`): one entry per known or configured evidence source plus planned sources (TGA ARTG, PBS, SNOMED CT-AU/AMT). Each entry's `status` is computed in `src/medical_ai/source_directory.py`: `live` only when a connector is configured for the class, declares evidence approval for that class, and the trusted resolver maps the class (`authority_resolver.mapped_source_classes()`); otherwise `configured_fail_closed` when configured, else `not_connected`. The response also carries the engine and influence-policy versions and the digests of the four v0.2 authority policies. `live` describes configuration and authority mapping only; it does not show that the upstream site is reachable.
 
 The Sources tab fetches this once per page load on first open and shows "Searchable now", "Connected, results withheld" or "Not available yet". On any error or malformed response it keeps the built-in description of sources.
+
+### Route `GET /v1/answer-states` and evidence dimensions (C11a)
+
+Protected by the pilot gate, `Cache-Control: no-store`. Returns an `AnswerStateCatalogue` (`src/medical_ai/answer_states.py`, version `answer-states-v0.1`) with one entry per `AnswerStatus`: the headline the page already shows, a plain explanation, one next action and whether findings are shown. The catalogue is fixed text; it reads no request, trace or source, and a test checks that its wording claims no verification, validation or approval.
+
+The page fetches the catalogue once at load. When it arrives, the result banner adds "Next step: …" under the headline; if the fetch fails or the body is malformed, the banner keeps its built-in headline and shows no next step.
+
+Each shown finding now carries a six-row panel built only from the returned response: source authority, region of the evidence (with the region the person asked about), type of evidence, source date status, whether the quoted words matched the source passage, and whether the recorded checks allowed it to be shown. A value the response does not carry reads "Not recorded"; nothing is inferred to fill it.

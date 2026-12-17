@@ -41,6 +41,7 @@ button[type=submit]{justify-self:start;background:var(--deep);color:white;border
 .infobar{margin-top:16px;background:var(--white);border:1px solid var(--line);padding:21px;border-radius:13px}.infobar code{display:block;color:var(--green);white-space:normal;margin-top:10px;font-size:15px}
 .directory{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.directory article{padding:24px}.directory article p{font-size:14px;color:var(--muted)}.directory small{color:var(--green);text-transform:uppercase;letter-spacing:1px;font-size:11px;font-weight:800}
 .pill{display:inline-block;border:1px solid var(--line);border-radius:70px;padding:5px 10px;font-size:12px;font-weight:800;color:var(--deep)}.pill.planned{background:#fcf3e5;color:#805717}
+.dimensions{display:grid;grid-template-columns:minmax(120px,max-content) 1fr;gap:6px 14px;margin:12px 0;padding:12px 14px;background:var(--soft);border-radius:9px;font-size:13px;white-space:normal}.dimensions dt{font-weight:750;color:var(--deep)}.dimensions dd{margin:0;overflow-wrap:anywhere}#state-next{margin:6px 0 0;font-size:13px}@media(max-width:760px){.dimensions{grid-template-columns:1fr}.dimensions dd{margin-bottom:6px}}
 .footer{border-top:1px solid var(--line);padding-top:28px;padding-bottom:40px;color:var(--muted);font-size:12px;display:flex;gap:16px;justify-content:space-between;flex-wrap:wrap}
 @media(max-width:1050px){.diagram{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:760px){.hero{display:block}.quote{margin-top:20px}.layout{grid-template-columns:1fr}.rail{position:static}.row,.rules,.directory,.diagram{grid-template-columns:1fr}.topbar .shell{padding-block:12px}}
@@ -113,7 +114,7 @@ button[type=submit]{justify-self:start;background:var(--deep);color:white;border
   </div><section id="result" class="results" hidden aria-labelledby="answer-heading">
     <div class="panel">
       <span class="eyebrow">Your result</span><h2 id="answer-heading" tabindex="-1">What we found</h2>
-<div id="state-banner" class="state" hidden><strong id="state-code"></strong></div>
+<div id="state-banner" class="state" hidden><strong id="state-code"></strong><p id="state-next" hidden></p></div>
       <div id="answer" class="answer"></div>
       <div class="notice" role="note" id="use-notice"><strong>For research and learning only.</strong> This tool is in development. It does not diagnose, recommend treatment, or replace professional medical judgement. Always read the original source. It has not been clinically validated, and no Australian medical-device approval or exemption has been established.</div>
     </div>
@@ -378,6 +379,53 @@ function appendPassport(parent, claim, data) {
   }
 }
 
+// Plain-language next steps from the server's answer-state catalogue. The page still
+// works without it: the headline and explanation are built in.
+let answerStateCatalogue = null;
+let renderCount = 0;
+const answerStatesReady = fetch('/v1/answer-states', { credentials: 'same-origin', cache: 'no-store' })
+  .then(response => response.ok ? response.json() : null)
+  .then(data => {
+    if (data && Array.isArray(data.entries) && data.entries.every(entry => entry && typeof entry.status === 'string'
+      && typeof entry.next_action === 'string' && entry.next_action.trim()))
+      answerStateCatalogue = new Map(data.entries.map(entry => [entry.status, entry]));
+  })
+  .catch(() => {});
+async function showNextStep(status, renderId) {
+  const next = document.getElementById('state-next');
+  next.textContent = ''; next.hidden = true;
+  await answerStatesReady;
+  const entry = answerStateCatalogue?.get(status);
+  if (!entry || renderId !== renderCount) return;
+  next.textContent = 'Next step: ' + entry.next_action;
+  next.hidden = false;
+}
+function notRecorded(value) { return typeof value === 'string' && value.trim() ? value : 'Not recorded'; }
+const evidenceTypeLabels = { abstract_passage: 'Passage from a published abstract', abstract_text: 'Text from a published abstract',
+  trial_registry_fact: 'Fact from a study registry record' };
+const freshnessLabels = { CURRENT: 'Recorded as current when searched', UNKNOWN: 'Not known', SUPERSEDED: 'Replaced by a newer version',
+  RETRACTED: 'Retracted', NOT_ASSESSED: 'Not assessed' };
+function appendDimensions(parent, claim, data) {
+  const list = appendText(parent, 'dl', '', 'dimensions');
+  const row = (label, value) => { appendText(list, 'dt', label); appendText(list, 'dd', notRecorded(value)); };
+  const sourceMap = new Map(data.sources.map(source => [source.source_id, source]));
+  const sources = claim.source_ids.map(id => sourceMap.get(id)).filter(Boolean);
+  const authorities = [...new Set(sources.map(source => source.authority).filter(value => typeof value === 'string' && value.trim()))];
+  row('Source authority', authorities.join('; '));
+  const requested = data.trace?.query_plan?.jurisdiction;
+  const region = typeof claim.jurisdiction === 'string' && claim.jurisdiction ? displayRegion(claim.jurisdiction)
+    + (typeof requested === 'string' && requested && requested !== claim.jurisdiction ? ' · you asked about ' + displayRegion(requested) : '') : null;
+  row('Region of the evidence', region);
+  const units = data.evidence_objects.filter(unit => claim.evidence_ids.includes(unit.evidence_id));
+  row('Type of evidence', [...new Set(units.map(unit => evidenceTypeLabels[unit.evidence_type]).filter(Boolean))].join('; '));
+  row('Source date status', freshnessLabels[claim.freshness_status]);
+  row('Quoted words', claim.verification_status === 'PASS' && claim.entailment_status === 'SUPPORTED_EXACT_PASSAGE'
+    ? 'Matched the source passage word for word' : null);
+  const allowed = data.influence_decisions.filter(decision => decision.object_id === claim.claim_id && decision.status === 'ALLOW');
+  row('Display check', allowed.length === 1 ? 'Allowed by the recorded checks' : null);
+  return list;
+}
+
 function renderBoundaries(data, integrity) {
   const panel = document.getElementById('boundaries');
   panel.textContent = '';
@@ -448,6 +496,7 @@ form.addEventListener('submit', async (event) => {
     state.hidden = false;
     document.getElementById('state-code').textContent = stateTitle || 'No result available';
     state.className = 'state ' + (supportedStates.has(displayStatus) ? '' : 'caution');
+    showNextStep(displayStatus, ++renderCount);
     // Render structured verified claims rather than raw Markdown text or untrusted HTML.
     answer.textContent = '';
     const passedClaims = integrity && supportedStates.has(data.status) ? data.claims : [];
@@ -485,6 +534,7 @@ form.addEventListener('submit', async (event) => {
           if (idx < claim.source_ids.length - 1) item.appendChild(document.createTextNode(' '));
         });
         appendText(item, 'p', 'This is quoted from a source, not an assessment of study quality or medical advice.', 'meta');
+        appendDimensions(item, claim, data);
         appendPassport(item, claim, data);
         list.appendChild(item);
       });

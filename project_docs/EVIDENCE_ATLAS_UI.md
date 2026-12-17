@@ -22,6 +22,10 @@ The boundary panel distinguishes **Failed**, **Unknown** and **Not implemented**
 
 This is not a signed export, persistent replay authority or continuous revocation monitor. The browser cannot establish current controller state after response delivery. The fuller Passport contract, Influence X-ray, validated Australian jurisdiction lens and evidence history remain future work. No A1 authority model or verbatim Tranche A contract is reconstructed here.
 
+## Evidence dimensions and next steps (17 December 2026 candidate)
+
+Each shown finding has a short panel of six recorded facts (source authority, region of the evidence, type of evidence, source date status, quoted-words match, display check), taken from the returned response only. A missing value reads **Not recorded**. The result banner adds one next step from the server's answer-state catalogue (`GET /v1/answer-states`); without the catalogue the banner shows its headline alone. These rows describe what the checks recorded; they are not a quality grade, certainty rating or applicability judgement.
+
 ## Bounded verification
 
 Repair regressions use real engine, renderer, response-schema and authenticated FastAPI interfaces with synthetic records. On the unchanged baseline, 47 of 50 new checks failed; three positive/revocation controls passed. After repair, the full Python suite passed 203 tests. DOM execution withheld 43 malformed responses and preserved a valid control. Further DOM checks inspect Passport passages/mappings/decisions, missing optional fields and three terminal outcomes.

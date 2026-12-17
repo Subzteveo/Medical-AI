@@ -11,6 +11,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from .schemas import AnswerStatus
+
 SourceStatus = Literal["live", "configured_fail_closed", "not_connected"]
 
 
@@ -51,3 +53,20 @@ class SourceDirectory(BaseModel):
     authority_policy_digests: dict[str, str]
     entries: list[SourceDirectoryEntry]
     planned: list[PlannedSourceEntry]
+
+
+class AnswerStateExplanation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: AnswerStatus
+    headline: str
+    explanation: str
+    next_action: str
+    supported: bool
+
+
+class AnswerStateCatalogue(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: str
+    entries: list[AnswerStateExplanation]
