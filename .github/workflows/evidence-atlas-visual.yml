@@ -44,6 +44,7 @@ jobs:
         run: |
           node scripts/evidence_atlas_dom.cjs
           node scripts/evidence_atlas_visual.cjs
+          node scripts/evidence_atlas_e2e.cjs
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4

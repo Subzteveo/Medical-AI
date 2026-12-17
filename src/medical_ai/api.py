@@ -25,6 +25,7 @@ from .access import (
     optional_pilot_participant,
     require_pilot_participant,
 )
+from .connectors.base import EvidenceConnector
 from .connectors.pubmed import PubMedConnector
 from .connectors.clinical_trials import ClinicalTrialsConnector
 from .engine import EvidenceEngine
@@ -222,9 +223,10 @@ def _shared_influence_controller() -> InfluenceController:
     return InfluenceController()
 
 
-def build_engine() -> EvidenceEngine:
+def build_connectors() -> dict[str, EvidenceConnector]:
+    """The evidence connectors this process is configured with, keyed by source class."""
     connector_settings = load_settings().connectors
-    connectors = {
+    return {
         "biomedical_literature": PubMedConnector(
             email=connector_settings.ncbi_email,
             api_key=connector_settings.ncbi_api_key,
@@ -234,8 +236,11 @@ def build_engine() -> EvidenceEngine:
             timeout=connector_settings.http_timeout_seconds,
         ),
     }
+
+
+def build_engine() -> EvidenceEngine:
     return EvidenceEngine(
-        connectors,
+        build_connectors(),
         trace_store=SQLiteTraceStore(TRACE_DB),
         influence_controller=_shared_influence_controller(),
         authority_resolver=AuthorityResolver(),
