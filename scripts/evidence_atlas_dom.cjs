@@ -89,6 +89,43 @@ async function run() {
   assert.equal(document.getElementById('state-code').textContent, ({ ANSWER_SUPPORTED_WITH_QUALIFICATIONS: 'Research found, with important limits', EVIDENCE_INSUFFICIENT: 'Not enough information to answer', HIGH_CONSEQUENCE_VERIFICATION_FAILED: 'We cannot verify this safety-related question', NO_AUTHORITATIVE_SOURCE: 'We could not find a suitable source' })[payload.status]);
   assert.ok(document.querySelector('.passport').textContent.includes('Read the supporting passage'));
   assert.equal(document.querySelector('.passport').textContent.includes('Evidence certainty:'), false);
+  // Sources tab: keeps the built-in cards on failure or malformed data, then shows
+  // the live directory when the server returns one.
+  const directoryFixture = {
+    entries: [
+      { display_name: 'PubMed', status: 'live', jurisdiction: 'INTERNATIONAL', limitation: 'Synthetic PubMed description.' },
+      { display_name: 'ClinicalTrials.gov', status: 'live', jurisdiction: 'INTERNATIONAL', limitation: 'Synthetic registry description.' },
+      { display_name: 'Synthetic register', status: 'configured_fail_closed', jurisdiction: 'AU', limitation: 'Synthetic withheld source.' },
+    ],
+    planned: [{ name: 'TGA ARTG', note: 'Synthetic planned note.' }],
+  };
+  const pageFetch = window.fetch;
+  for (const failure of [{ ok: false, status: 500, json: async () => ({}) }, { ok: true, json: async () => ({ entries: 'not-a-list', planned: [] }) },
+    { ok: true, json: async () => ({ entries: [{ display_name: 'X', status: 'verified', limitation: 'x' }], planned: [] }) }]) {
+    window.fetch = async () => failure;
+    document.getElementById('tab-directory').click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(document.getElementById('directory').textContent.includes('Australian medicines information'), 'built-in cards replaced on failure');
+    assert.equal(document.getElementById('directory').textContent.includes('Searchable now'), false);
+    assert.equal(document.getElementById('directory-note').hidden, true);
+  }
+  let directoryCalls = 0;
+  window.fetch = async url => { directoryCalls += 1; assert.equal(url, '/v1/sources'); return { ok: true, json: async () => structuredClone(directoryFixture) }; };
+  document.getElementById('tab-directory').click();
+  await new Promise(resolve => setImmediate(resolve));
+  const cards = [...document.querySelectorAll('#directory article')];
+  assert.equal(cards.length, 4);
+  assert.equal(cards.filter(card => card.textContent.includes('Searchable now')).length, 2);
+  assert.ok(cards[2].textContent.includes('Connected, results withheld'));
+  assert.ok(cards[2].querySelector('.pill.planned'));
+  assert.ok(cards[3].textContent.includes('TGA ARTG') && cards[3].textContent.includes('Not available yet'));
+  assert.equal(document.getElementById('directory-note').hidden, false);
+  document.getElementById('tab-search').click();
+  document.getElementById('tab-directory').click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(directoryCalls, 1, 'directory fetched again after a successful load');
+  document.getElementById('tab-search').click();
+  window.fetch = pageFetch;
   // A rate-limited search explains the wait and leaves the form usable.
   const okFetch = window.fetch;
   window.fetch = async () => ({ ok: false, status: 429, json: async () => ({ detail: 'Too many requests' }) });

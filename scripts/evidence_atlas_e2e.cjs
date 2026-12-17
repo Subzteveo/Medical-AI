@@ -107,6 +107,12 @@ async function run() {
         await page.click(`[data-view=${view}]`);
         assert.equal(await page.isVisible(`#view-${view}`), true, `${vp.name}: ${view} view hidden`);
       }
+      await page.click('[data-view=directory]');
+      await page.waitForFunction(() => !document.getElementById('directory-note').hidden, null, { timeout: 10000 });
+      const live = await page.$$eval('#directory article', cards => cards.filter(card => card.textContent.includes('Searchable now')).map(card => card.querySelector('h3').textContent));
+      assert.deepEqual(live, ['PubMed', 'ClinicalTrials.gov'], `${vp.name}: live sources`);
+      await page.screenshot({ path: path.join(OUT, `${vp.name}-sources.png`), fullPage: true });
+      await page.click('[data-view=search]');
 
       await page.click('#sign-out');
       await page.waitForSelector('#pilot-token');

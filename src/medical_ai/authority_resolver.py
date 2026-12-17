@@ -85,6 +85,14 @@ _PURPOSE: dict[str, AuthorityPurpose] = {
 }
 _ENVIRONMENT = "production_public_readonly"
 
+
+def mapped_source_classes() -> frozenset[str]:
+    """Read-only view of the engine source classes the trusted mapping covers.
+
+    Used to report source status; it exposes no mapping detail and cannot change it.
+    """
+    return frozenset(_SOURCE_CLASS)
+
 # Worst-across-sources ranking: a higher rank dominates. RETRACTED beats SUPERSEDED,
 # which beats UNKNOWN (and missing), which beats CURRENT.
 _FRESHNESS_RANK: dict[FreshnessState, int] = {

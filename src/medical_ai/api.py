@@ -32,9 +32,11 @@ from .connectors.pubmed import PubMedConnector
 from .connectors.clinical_trials import ClinicalTrialsConnector
 from .engine import EvidenceEngine
 from .influence import InfluenceController
-from .authority_resolver import AuthorityResolver
+from .api_models import SourceDirectory
+from .authority_resolver import AuthorityResolver, mapped_source_classes
 from .trace_store import SQLiteTraceStore
 from .session_store import SessionStoreUnavailable
+from .source_directory import build_source_directory
 from .schemas import EvidenceAnswer
 from .ratelimit import RateLimitPolicy, TokenBucketLimiter, client_ip_key, participant_key
 from .readiness import readiness_checks
@@ -436,6 +438,12 @@ def protected_openapi(_participant=Depends(require_pilot_participant)):
 @app.get("/docs", include_in_schema=False)
 def protected_docs(_participant=Depends(require_pilot_participant)):
     return _swagger_page()
+
+
+@app.get("/v1/sources", response_model=SourceDirectory)
+def sources(response: Response, _participant=Depends(require_pilot_participant)) -> SourceDirectory:
+    response.headers["Cache-Control"] = "no-store"
+    return build_source_directory(build_connectors(), mapped_source_classes())
 
 
 @app.post("/v1/evidence/query", response_model=EvidenceAnswer)

@@ -51,3 +51,13 @@ No WCAG conformance claim is made by this design/automated shell inspection.
 The authenticated workbench prioritises the search question, source-backed result, original source and exact supporting passage. Public-facing labels avoid internal authority and trace terminology; technical status codes and decision records remain in the existing protected API and safety checks. The interface still withholds all claims on an inconsistent response or an authorisation failure, and it labels missing clinical certainty and Australian medicines coverage explicitly. The invitation screen uses plain language without changing its access enforcement.
 
 This is an interface presentation change only. It does not establish real-world clinical correctness, source freshness, Australian medical-device approval, public release, or native mobile availability. Review the exact pull-request head and browser QA before acceptance.
+
+## Shareable test build (17 December 2026, engineering candidate)
+
+Additions on branch `claude/modest-newton-f2bypr`; release remains NO-GO.
+
+### Route `GET /v1/sources` (C10)
+
+Protected by the pilot gate, `Cache-Control: no-store`. Returns a `SourceDirectory` (`src/medical_ai/api_models.py`): one entry per known or configured evidence source plus planned sources (TGA ARTG, PBS, SNOMED CT-AU/AMT). Each entry's `status` is computed in `src/medical_ai/source_directory.py`: `live` only when a connector is configured for the class, declares evidence approval for that class, and the trusted resolver maps the class (`authority_resolver.mapped_source_classes()`); otherwise `configured_fail_closed` when configured, else `not_connected`. The response also carries the engine and influence-policy versions and the digests of the four v0.2 authority policies. `live` describes configuration and authority mapping only; it does not show that the upstream site is reachable.
+
+The Sources tab fetches this once per page load on first open and shows "Searchable now", "Connected, results withheld" or "Not available yet". On any error or malformed response it keeps the built-in description of sources.

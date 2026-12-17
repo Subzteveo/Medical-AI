@@ -148,8 +148,9 @@ button[type=submit]{justify-self:start;background:var(--deep);color:white;border
 <div class="infobar"><strong>What this tool cannot do</strong><p>It does not diagnose, choose treatment, provide emergency help, or confirm that findings apply to a particular person.</p></div>
 </section>
 <section class="view" id="view-directory" role="tabpanel" aria-labelledby="tab-directory" hidden>
-<div class="view-head"><div><span class="eyebrow">Where we search</span><h2>Research sources</h2><p>What you can search now and what is not available yet.</p></div></div>
-<div class="directory">
+<div class="view-head"><div><span class="eyebrow">Where we search</span><h2>Research sources</h2><p>What you can search now and what is not available yet.</p>
+<p class="meta" id="directory-note" hidden>“Searchable now” means the connection is set up and allowed to show findings. It does not check that the source website is reachable at this moment.</p></div></div>
+<div class="directory" id="directory">
 <article><small>Available</small><h3>PubMed</h3><p>Find published medical research and read its abstracts. This does not assess the quality of a study.</p><span class="pill">Available for research</span></article>
 <article><small>Available</small><h3>ClinicalTrials.gov</h3><p>Find registered studies. Registration does not prove that treatment works or is safe.</p><span class="pill">Available for study search</span></article>
 <article><small>Not available yet</small><h3>Australian medicines information</h3><p>This version cannot confirm whether a medicine is approved or subsidised in Australia.</p><span class="pill planned">Not available yet</span></article>
@@ -292,6 +293,41 @@ function setView(name, focus = false) {
     if (active && focus) tab.focus();
   }
   for (const view of names) document.getElementById('view-' + view).hidden = view !== name;
+  if (name === 'directory') loadDirectory();
+}
+const sourceStatusLabels = { live: 'Searchable now', configured_fail_closed: 'Connected, results withheld', not_connected: 'Not available yet' };
+let directoryLoaded = false;
+function validDirectory(data) {
+  const text = value => typeof value === 'string' && value.trim().length > 0;
+  return Boolean(data) && Array.isArray(data.entries) && Array.isArray(data.planned)
+    && data.entries.every(entry => entry && text(entry.display_name) && text(entry.limitation)
+      && Object.hasOwn(sourceStatusLabels, entry.status))
+    && data.planned.every(item => item && text(item.name) && text(item.note));
+}
+function sourceCard(label, title, description, detail, available) {
+  const card = document.createElement('article');
+  appendText(card, 'small', label);
+  appendText(card, 'h3', title);
+  appendText(card, 'p', description);
+  if (detail) appendText(card, 'p', detail, 'meta');
+  appendText(card, 'span', label, available ? 'pill' : 'pill planned');
+  return card;
+}
+async function loadDirectory() {
+  // The built-in cards stay unless the server returns a well-formed directory.
+  if (directoryLoaded) return;
+  try {
+    const response = await fetch('/v1/sources', { credentials: 'same-origin', cache: 'no-store' });
+    if (!response.ok) return;
+    const data = await response.json();
+    if (!validDirectory(data)) return;
+    const cards = data.entries.map(entry => sourceCard(sourceStatusLabels[entry.status], entry.display_name,
+      entry.limitation, 'Where the records come from: ' + displayRegion(entry.jurisdiction), entry.status === 'live'));
+    data.planned.forEach(item => cards.push(sourceCard('Not available yet', item.name, item.note, '', false)));
+    document.getElementById('directory').replaceChildren(...cards);
+    document.getElementById('directory-note').hidden = false;
+    directoryLoaded = true;
+  } catch { /* Keep the built-in description of sources. */ }
 }
 tabs.forEach((tab,i) => {
   tab.addEventListener('click', () => setView(tab.dataset.view));
