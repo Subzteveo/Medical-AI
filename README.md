@@ -30,6 +30,10 @@ Codespaces allowance; stop it from
 enter personal or patient details. This is an engineering trial and authorizes no pilot,
 clinical use or release.
 
+**Sharing with people who have no developer tools:** a proposed one-link, invitation-only
+setup on Render's free plan is described in [`docs/SHARE_WITH_A_LINK.md`](docs/SHARE_WITH_A_LINK.md).
+Nothing is online until the owner creates it and presses Deploy.
+
 ## Current status
 
 **Engineering alpha / pre-release development. Not approved for clinical use, diagnosis, prescribing, patient-specific treatment decisions, or public/commercial medical release.**

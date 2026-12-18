@@ -1,0 +1,48 @@
+# Render Blueprint for a small, invitation-only copy of the Medical AI workbench.
+#
+# Status: proposed sharing asset. Committing this file deploys nothing. A copy goes
+# online only when the owner creates a Render Blueprint from this repository and
+# presses Deploy. See docs/SHARE_WITH_A_LINK.md.
+#
+# It builds the same digest-pinned Dockerfile that CI's container-smoke job builds.
+# The free plan sleeps after 15 minutes without visitors and loses its local files
+# (sign-in sessions and search records) on every restart; the invitation list lives
+# in a secret, so it survives restarts.
+services:
+  - type: web
+    name: medical-ai
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health/ready
+    # Also disable Blueprint Auto Sync in Render; this setting controls code deploys only.
+    autoDeployTrigger: "off"
+    envVars:
+      # Fresh random secrets made by Render on first creation; never in the repository.
+      - key: MEDICAL_AI_TRACE_HMAC_KEY
+        generateValue: true
+      - key: MEDICAL_AI_PILOT_SESSION_SECRET
+        generateValue: true
+      # The invitation list (token digests only), pasted by the owner in the Render
+      # dashboard. Render asks for it when the Blueprint is created.
+      - key: MEDICAL_AI_PILOT_ACCESS_JSON
+        sync: false
+      - key: MEDICAL_AI_PILOT_COOKIE_SECURE
+        value: "true"
+      - key: MEDICAL_AI_TRUSTED_PROXY_COUNT
+        value: "1"
+      - key: MEDICAL_AI_WORKERS
+        value: "1"
+      - key: MEDICAL_AI_RATE_LIMIT_ENABLED
+        value: "true"
+      - key: MEDICAL_AI_RATE_LIMIT_ACCESS_PER_MINUTE
+        value: "10"
+      - key: MEDICAL_AI_RATE_LIMIT_QUERY_PER_MINUTE
+        value: "30"
+      - key: MEDICAL_AI_LOG_LEVEL
+        value: info
+      # The image listens on 8000; tell Render the same port.
+      - key: PORT
+        value: "8000"
