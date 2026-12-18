@@ -2,13 +2,14 @@
 
 > **Google-simple on the surface. Medical-evidence infrastructure underneath.**
 
-An Australian-first, globally extensible, evidence-bound medical **learning and research** platform. It turns authoritative medical, regulatory, legal and public-health sources into a fast, understandable, traceable evidence experience — **without letting an AI model become the source of medical truth.**
+An evidence-bound medical **learning and research** workbench. The product direction is Australian-first and globally extensible; today's engineering build connects PubMed and ClinicalTrials.gov under claim-level provenance and the governing rule **a model is never evidence.**
 
 Developed by Oli and Stevie.
 
 ![Status](https://img.shields.io/badge/status-engineering_alpha-orange)
 ![Clinical use](https://img.shields.io/badge/clinical_use-NOT_APPROVED-red)
-![Jurisdiction](https://img.shields.io/badge/jurisdiction-Australian_first-blue)
+![Direction](https://img.shields.io/badge/direction-Australian_first-blue)
+![Live sources](https://img.shields.io/badge/live_sources-PubMed_%2B_ClinicalTrials.gov-green)
 ![Access](https://img.shields.io/badge/access-invitation_only-lightgrey)
 
 ---
@@ -17,7 +18,7 @@ Developed by Oli and Stevie.
 
 ```mermaid
 flowchart LR
-    A["Authoritative data<br/>(PubMed, ClinicalTrials.gov,<br/>TGA, PBS, SNOMED CT-AU, …)"]
+    A["Authoritative data<br/><b>live:</b> PubMed, ClinicalTrials.gov<br/><i>direction:</i> TGA, PBS,<br/>SNOMED CT-AU, …"]
       --> B["Admissible evidence<br/>(gated, classified)"]
       --> C["Provenance<br/>(claim ↔ exact source)"]
       --> D["Verification<br/>(claim-level checks)"]
@@ -54,6 +55,22 @@ Those engineering results establish only the tested implementation behavior. The
 | Complete PHI protection |
 | Independent high-consequence verification |
 | Live external-source validation |
+
+### What is live today vs. the direction
+
+The product direction is Australian-first (see [`project_docs/NORTH_STAR.md`](project_docs/NORTH_STAR.md)). The current build is more modest — this table is what is actually connected now.
+
+| Layer | Live today | Direction (not yet implemented) |
+| :--- | :--- | :--- |
+| Evidence connectors | PubMed, ClinicalTrials.gov | TGA, PBS, WHO, EMA, FDA, Cochrane, etc. |
+| Terminology | — | SNOMED CT-AU, AMT, NCTS, ICD, LOINC |
+| Clinical data plane | not implemented | FHIR / SMART (if and when approved) |
+| Australian regulatory authority claims | **policy denies** (fail-closed) | TGA integration when licensing permits |
+| Australian subsidy / PBS status claims | **policy denies** (fail-closed) | PBS integration when licensing permits |
+| Jurisdiction cues in UI | yes (Sources tab flags that PubMed listing says nothing about Australian applicability) | Full jurisdiction-tagged routing |
+| User modes | student / clinician-research / researcher (presentation only; not credential checks) | — |
+
+The policies that enforce the "fail-closed" rows above are [`policies/source-policy-v0.1.yaml`](policies/source-policy-v0.1.yaml) (TGA required for `au_regulatory_status`, abstains if not connected) and [`policies/evidence-authority-v0.2.yaml`](policies/evidence-authority-v0.2.yaml) (denies `AU_REGULATORY_APPROVAL` claims from PubMed or ClinicalTrials.gov — wrong regulator for the claim).
 
 See these documents for the current authoritative position:
 
@@ -259,6 +276,27 @@ Allowlist JSON rules:
 The authenticated participant ID is attached to request state for the active request; it is **not** currently written into the medical execution trace.
 
 Regression tests are included for fail-closed configuration, unauthenticated and invalid access, valid direct API access, expiry, revocation, existing-session invalidation, browser entry, protected API documentation, request-body identity override attempts and raw credential echo/logging. PR/CI evidence remains the authority for whether those tests actually pass at the final head.
+
+---
+
+## Where this sits in the Australian evidence stack
+
+Medical AI does not try to replace the references Australian clinicians already trust. It is deliberately **positioned alongside** them for the question those references do not directly answer — a presentation that does not fit a pathway, three interacting conditions, or a very recent paper whose status is unclear.
+
+| Reference | Role in Australian practice | Medical AI complements it by |
+| :--- | :--- | :--- |
+| **Therapeutic Guidelines (eTG)** | Independent treatment advice for ~2,500 conditions | Showing the exact source behind a claim and the raw published evidence |
+| **Australian Medicines Handbook (AMH)** | Independent, peer-reviewed medicines reference | Same |
+| **HealthPathways** | Locally agreed assessment, management and referral | Same; HealthPathways answers *what to do*, this answers *what the evidence says* |
+| **RACGP Red Book** | Preventive care since 1989 | Same |
+
+### 1 November 2026 CDSS exemption alignment
+
+The 1 November 2026 amendment to the TGA's clinical-decision-support exemption (Therapeutic Goods Legislation Amendment (2026 Measures No. 1) Regulations 2026, F2026L01167) tightened the exemption around a new condition: decision-support software may exempt only if it "displays the clinical practice guidelines, calculations or logic used so a health professional can readily interpret and verify" each recommendation.
+
+Medical AI's governing rule **a model is never evidence** and its design discipline of claim-level provenance, inspectable authority dimensions, inspectable PHI/data-plane state and fail-closed on high-consequence claims are a deliberate architectural match for that condition. This is a design posture, not a TGA determination.
+
+See [`docs/INTENDED_USE.md`](docs/INTENDED_USE.md) for the full engineering position on current intended purpose and the regulatory posture.
 
 ---
 
