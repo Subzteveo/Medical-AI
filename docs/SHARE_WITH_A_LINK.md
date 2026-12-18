@@ -3,8 +3,15 @@
 **Status: proposed. Nothing described here has been set up or put online.** Following
 these steps puts a copy of the app on the internet behind invitation codes. Doing that is
 an owner decision, and this project's own records still list pilot and public release as
-NO-GO; record the decision before step 3. The app is for research and learning only. It
-is not a medical device and gives no personal medical advice.
+NO-GO. The app is for research and learning only and gives no personal medical advice.
+Its medical-device classification and any exemption remain unresolved.
+
+**Hosting gate:** the Blueprint places the application and its session and trace
+databases in Singapore, outside the recorded Australian application/storage hosting
+boundary. Before creating or deploying it, obtain and record a revised hosting and
+privacy decision explicitly approving this departure, including overseas processing
+and access. See the [pilot operating boundary](PILOT_OPERATING_BOUNDARY_AND_REVIEW_BRIEF.md).
+That decision alone does not change the NO-GO release status or authorize a pilot.
 
 This guide is for the owner. The people you invite only need the link and their code.
 
@@ -45,28 +52,39 @@ minutes it is asleep, and the first visit takes about a minute to wake it.
 
 2. **Open a Render account** at render.com, signing in with your GitHub account.
 
-3. **Create the app from this repository.** In Render choose **New**, then **Blueprint**,
+3. **After the hosting/privacy and applicable release gates are satisfied, create the
+   app from this repository.** In Render choose **New**, then **Blueprint**,
    pick `Subzteveo/Medical-AI`, and branch `main`. Render reads `render.yaml`, makes its own
    random secrets, and asks for `MEDICAL_AI_PILOT_ACCESS_JSON`: paste what you copied in
    step 1. Press **Deploy Blueprint**. The first build takes a few minutes.
 
-4. **Check it.** Open `https://YOUR-APP.onrender.com/health/ready` in a browser; it should
+4. **Disable Blueprint Auto Sync** in the Blueprint's settings as soon as the Blueprint
+   is created. This is separate from the service's disabled code auto-deploy setting.
+   Do not merge or sync Blueprint changes until Auto Sync is disabled; otherwise a
+   `render.yaml` change can trigger a deploy without Manual Deploy.
+
+5. **Check it.** Open `https://YOUR-APP.onrender.com/health/ready` in a browser; it should
    say `"status":"ready"`. Then open the main link and sign in with one of your codes.
 
-5. **Send each person** the link and their own code, in separate messages. Never put a
+6. **Send each person** the link and their own code, in separate messages. Never put a
    code inside the link.
 
 ## Later
 
-- **Add someone:** run the invite command again with the same `/tmp/friends.json` (or a
-  fresh copy of the current list from Render), copy the file, and paste it over
-  `MEDICAL_AI_PILOT_ACCESS_JSON` under **Environment** in Render. Render restarts the
-  app, and everyone signs in again with their same code.
+- **Before every addition or removal:** copy the current `MEDICAL_AI_PILOT_ACCESS_JSON`
+  value from **Environment** in Render into `/tmp/friends.json`, replacing any local
+  copy. Protect the file as a secret. Do not edit an absent or stale copy: it can remove
+  existing invitees or restore revoked credentials. Do not make concurrent edits.
+- **Add someone:** run the invite command again with the freshly copied
+  `/tmp/friends.json`, copy the file, and paste it over `MEDICAL_AI_PILOT_ACCESS_JSON`
+  under **Environment** in Render. Render restarts the app, and everyone signs in again
+  with their same code.
 - **Remove someone:** run
-  `medical-ai-admin revoke --allowlist /tmp/friends.json --participant-id mum` on the same
-  file, then paste it into Render the same way.
+  `medical-ai-admin revoke --allowlist /tmp/friends.json --participant-id mum` on the
+  freshly copied file, then paste it into Render the same way.
 - **Update the app:** after you merge a change into `main`, press **Manual Deploy** in
-  Render. Nothing updates by itself.
+  Render. Keep Blueprint Auto Sync disabled; environment changes can still restart the
+  app when you save them.
 - **Take it offline:** **Suspend** the service in Render, or delete it.
 
 ## What a restart loses

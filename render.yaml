@@ -17,7 +17,7 @@ services:
     dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /health/ready
-    # Nothing goes live on a merge; the owner presses "Manual Deploy" in Render.
+    # Also disable Blueprint Auto Sync in Render; this setting controls code deploys only.
     autoDeployTrigger: "off"
     envVars:
       # Fresh random secrets made by Render on first creation; never in the repository.

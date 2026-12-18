@@ -42,7 +42,7 @@ def test_blueprint_builds_the_pinned_dockerfile_and_checks_readiness():
     assert service["healthCheckPath"] == "/health/ready"
 
 
-def test_blueprint_never_deploys_on_merge():
+def test_blueprint_disables_code_auto_deploy():
     assert _service()["autoDeployTrigger"] == "off"
 
 
@@ -82,6 +82,35 @@ def test_guide_states_status_safeguards_and_the_owner_steps():
     assert "medical-ai-admin invite --allowlist" in text
     assert "MEDICAL_AI_PILOT_ACCESS_JSON" in text
     assert "Not yet tried" in text
+
+
+def test_guide_discloses_singapore_and_requires_hosting_privacy_decision():
+    assert _service()["region"] == "singapore"
+    text = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    assert "databases in Singapore" in text
+    assert "Before creating or deploying it" in text
+    assert "revised hosting and privacy decision" in text
+    assert "does not change the NO-GO release status" in text
+
+
+def test_guide_preserves_unresolved_medical_device_classification():
+    text = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    assert "medical-device classification and any exemption remain unresolved" in text
+    assert "is not a medical device" not in text
+
+
+def test_guide_requires_disabling_blueprint_auto_sync():
+    text = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    assert "Disable Blueprint Auto Sync" in text
+    assert "Do not merge or sync Blueprint changes until Auto Sync is disabled" in text
+
+
+def test_guide_requires_current_allowlist_before_every_edit():
+    text = " ".join(GUIDE.read_text(encoding="utf-8").split())
+    assert "Before every addition or removal" in text
+    assert "copy the current `MEDICAL_AI_PILOT_ACCESS_JSON`" in text
+    assert "replacing any local copy" in text
+    assert "restore revoked credentials" in text
 
 
 def test_readme_points_to_the_guide():
