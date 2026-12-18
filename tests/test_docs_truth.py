@@ -197,3 +197,14 @@ def test_tester_guide_does_not_overstate_record_privacy():
     assert "private to the person whose search made them" not in text
     assert "other testers cannot see your records" in text
 
+
+def test_runbook_rollback_puts_the_known_good_image_back_under_the_local_name():
+    # After a rollback medical-ai:local is still the failed build. If the override is simply
+    # removed, the next upgrade copies that image over medical-ai:previous, the only good one.
+    flat = _flat(RUNBOOK)
+    section = flat[flat.index("## roll back"):flat.index("## rotate secrets")]
+    retag = "docker tag medical-ai:previous medical-ai:local"
+    clear = "delete the `medical_ai_image_tag` line"
+    assert retag in section
+    assert clear in section
+    assert section.index(retag) < section.index(clear), "retag the good image before clearing the override"

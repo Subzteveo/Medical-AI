@@ -5,6 +5,9 @@
 # the timer on the host (see deploy/README.md, "Trace retention"). Expects the app
 # container to be running and the repository at /opt/medical-ai.
 #
+# The command names no database path: it runs inside the app container and uses the path the app
+# uses (MEDICAL_AI_TRACE_DB from the env file, else the image default), so an override is honoured.
+#
 # Install:  cp deploy/medical-ai-purge.service deploy/medical-ai-purge.timer /etc/systemd/system/
 #           systemctl daemon-reload && systemctl enable --now medical-ai-purge.timer
 
@@ -17,4 +20,4 @@ After=docker.service medical-ai.service
 [Service]
 Type=oneshot
 EnvironmentFile=/etc/medical-ai/medical-ai.env
-ExecStart=/usr/bin/docker compose --env-file /etc/medical-ai/medical-ai.env -f /opt/medical-ai/deploy/docker-compose.yml exec -T app medical-ai-admin purge-traces --trace-db /var/lib/medical-ai/medical_ai_traces.sqlite3 --older-than-days 90
+ExecStart=/usr/bin/docker compose --env-file /etc/medical-ai/medical-ai.env -f /opt/medical-ai/deploy/docker-compose.yml exec -T app medical-ai-admin purge-traces --older-than-days 90

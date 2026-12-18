@@ -108,12 +108,14 @@ The trace database holds non-content audit records (keyed digests, identifiers a
 statuses; no questions, answers or source passages). `medical-ai-admin` acts on that
 one file:
 
-- `purge-traces --trace-db FILE --older-than-days N` deletes records older than N days
+- `purge-traces [--trace-db FILE] --older-than-days N` deletes records older than N days
   (1 to 36500) and prints `{"deleted": n}`. It refuses a missing database rather than
-  creating one.
-- `backup --trace-db FILE --out FILE` writes a consistent owner-only copy while the app
-  runs, and refuses an existing `--out`.
-- `restore --backup FILE --trace-db FILE` checks the backup (integrity and trace table)
+  creating one. Without `--trace-db` it uses the path the app uses (`MEDICAL_AI_TRACE_DB`
+  in the env file, else the image default), which is why the purge unit names no path.
+- `backup [--trace-db FILE] --out FILE` writes a consistent owner-only copy while the app
+  runs, and refuses an existing `--out`. Without `--trace-db` it copies the path the app uses.
+- `restore --backup FILE --trace-db FILE` checks the backup (integrity, the trace table and
+  the columns the trace store needs)
   and writes it to a new owner-only file. It refuses an existing target.
 
 Backups cover the trace database only. Pilot sessions and the invitation allowlist are
@@ -132,7 +134,7 @@ Back up (the file stays in the state directory, which is owner-only):
 ```bash
 sudo docker compose --env-file /etc/medical-ai/medical-ai.env \
   -f /opt/medical-ai/deploy/docker-compose.yml exec -T app \
-  medical-ai-admin backup --trace-db /var/lib/medical-ai/medical_ai_traces.sqlite3 \
+  medical-ai-admin backup \
   --out /var/lib/medical-ai/traces-backup-YYYYMMDD.sqlite3
 ```
 

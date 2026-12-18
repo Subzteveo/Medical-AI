@@ -33,7 +33,8 @@ from .access import (
     read_access_file,
     token_digest,
 )
-from .trace_store import SQLiteTraceStore, TraceStoreUnavailable
+from .settings import trace_db_path
+from .trace_store import REQUIRED_TRACE_COLUMNS, SQLiteTraceStore, TraceStoreUnavailable
 
 PROG = "medical-ai-admin"
 MAX_TTL_DAYS = 3650
@@ -240,6 +241,7 @@ def _check_trace_database(path: Path) -> None:
                     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
                 )
             }
+            columns = {row[1] for row in db.execute(f"PRAGMA table_info({TRACE_TABLE})")}
     except sqlite3.Error as exc:
         raise AdminError("not a readable trace database") from exc
     if verdict is None or verdict[0] != "ok":
@@ -250,6 +252,10 @@ def _check_trace_database(path: Path) -> None:
         # Backups cover the trace table only. A file that also holds anything else (for example session
         # data, if the session store was pointed at this file) is refused rather than copied or restored.
         raise AdminError("file holds data other than the trace table; refusing to copy it")
+    if not REQUIRED_TRACE_COLUMNS <= columns:
+        # A table with the right name but the wrong shape would restore "successfully" and then fail
+        # every lookup. owner_digest is optional: the store adds it to an older database.
+        raise AdminError("trace table is missing columns the trace store needs")
 
 
 def _create_private_file(path: Path) -> None:
@@ -277,8 +283,18 @@ def _copy_database(source: Path, destination: Path) -> None:
         raise AdminError("trace database could not be copied") from exc
 
 
+def _live_trace_db(args: argparse.Namespace) -> Path:
+    """The ``--trace-db`` path, else the one the running app uses (``MEDICAL_AI_TRACE_DB``).
+
+    The purge timer runs this inside the app container, whose environment holds the same setting
+    the app reads, so an overridden path is the one that gets purged.
+    """
+
+    return Path(args.trace_db) if args.trace_db else trace_db_path(os.environ)
+
+
 def _cmd_purge_traces(args: argparse.Namespace) -> int:
-    path = Path(args.trace_db)
+    path = _live_trace_db(args)
     # lexists: purging must never create a database, nor write through a dangling symlink.
     if not os.path.lexists(path):
         raise AdminError("trace database does not exist")
@@ -292,7 +308,7 @@ def _cmd_purge_traces(args: argparse.Namespace) -> int:
 
 
 def _cmd_backup(args: argparse.Namespace) -> int:
-    source, out = Path(args.trace_db), Path(args.out)
+    source, out = _live_trace_db(args), Path(args.out)
     if not source.is_file():
         raise AdminError("trace database does not exist")
     _check_trace_database(source)
@@ -368,7 +384,9 @@ def _parser() -> argparse.ArgumentParser:
         help="Delete trace records older than a number of days.",
         description="Delete trace records older than a number of days. Never creates a database.",
     )
-    purge.add_argument("--trace-db", required=True, help="path to the trace database file")
+    purge.add_argument(
+        "--trace-db", help="path to the trace database file (default: the path the app uses, MEDICAL_AI_TRACE_DB)"
+    )
     purge.add_argument("--older-than-days", required=True, type=_positive_days)
     purge.set_defaults(handler=_cmd_purge_traces)
 
@@ -377,7 +395,9 @@ def _parser() -> argparse.ArgumentParser:
         help="Copy the trace database to a new owner-only file.",
         description="Copy the trace database only. Refuses an existing destination.",
     )
-    backup.add_argument("--trace-db", required=True, help="path to the trace database file")
+    backup.add_argument(
+        "--trace-db", help="path to the trace database file (default: the path the app uses, MEDICAL_AI_TRACE_DB)"
+    )
     backup.add_argument("--out", required=True, help="new backup file (must not exist)")
     backup.set_defaults(handler=_cmd_backup)
 

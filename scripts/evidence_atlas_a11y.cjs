@@ -200,9 +200,12 @@ async function axeControl(browser) {
 async function run() {
   fs.mkdirSync(OUT, { recursive: true });
   const server = await startServer();
-  const browser = await chromium.launch();
+  let browser;
   const report = { axe_version: AXE_VERSION, tags: TAGS, control_violation_groups: 0, pages: [], keyboard: {}, reflow: {}, failures };
   try {
+    // Launch inside the try: if the browser will not start, the server started above must still be stopped,
+    // or its open pipes keep Node running instead of reporting the failure.
+    browser = await chromium.launch();
     report.control_violation_groups = await axeControl(browser);
     await walkPages(browser, server.url, server.token, { width: 1280, height: 900 }, async (page, name) => {
       const found = await runAxe(page);
@@ -225,7 +228,7 @@ async function run() {
       });
     }
   } finally {
-    await browser.close();
+    if (browser) await browser.close();
     await server.stop();
     fs.writeFileSync(path.join(OUT, 'report.json'), JSON.stringify(report, null, 2) + '\n');
   }

@@ -3,6 +3,7 @@
 It must never serve beyond loopback, must show the invitation code once and never in a
 URL, and must keep every secret it generates out of its output."""
 import os
+import socket
 import stat
 from datetime import datetime, timezone
 from pathlib import Path
@@ -111,3 +112,29 @@ def test_refuses_shared_existing_state_dir_without_changing_it(tmp_path, capsys)
     assert "private folder" in capsys.readouterr().err
     assert stat.S_IMODE(shared.stat().st_mode) == 0o755
     assert list(shared.iterdir()) == []
+
+
+def test_busy_port_is_refused_before_any_invitation_or_state_is_made(tmp_path, capsys, monkeypatch):
+    # A second start (for example a codespace reopened while the app still runs) must
+    # not print a code that the running instance would reject.
+    monkeypatch.delenv("MEDICAL_AI_PILOT_ACCESS_JSON", raising=False)
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as running:
+        running.bind(("127.0.0.1", 0))
+        running.listen()
+        port = running.getsockname()[1]
+        with pytest.raises(SystemExit) as raised:
+            local_trial.main(["--check", "--state-dir", str(tmp_path / "state"), "--port", str(port)])
+    assert raised.value.code == 2
+    captured = capsys.readouterr()
+    assert "Invitation code" not in captured.out
+    assert f"port {port} is already in use, so no invitation was made" in captured.err
+    assert not (tmp_path / "state").exists()
+
+
+def test_a_free_port_is_not_reported_busy(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("MEDICAL_AI_PILOT_ACCESS_JSON", raising=False)
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    assert local_trial.main(["--check", "--state-dir", str(tmp_path / "state"), "--port", str(port)]) == 0
+    assert "Invitation code (shown once): " in capsys.readouterr().out

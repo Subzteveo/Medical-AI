@@ -61,8 +61,8 @@ The owner approved 90 days as the default trace retention. The tooling exists an
 
 | Step | Command | Effect |
 | --- | --- | --- |
-| Purge | `medical-ai-admin purge-traces --trace-db PATH --older-than-days N` | Deletes trace records older than N days (1 to 36500), prints the count, never creates a database. |
-| Back up | `medical-ai-admin backup --trace-db PATH --out PATH` | Consistent owner-only copy of the trace database only. Refuses an existing destination. |
+| Purge | `medical-ai-admin purge-traces [--trace-db PATH] --older-than-days N` | Deletes trace records older than N days (1 to 36500), prints the count, never creates a database. Without `--trace-db` it uses the path the app uses (`MEDICAL_AI_TRACE_DB`), so the purge unit follows an overridden path. |
+| Back up | `medical-ai-admin backup [--trace-db PATH] --out PATH` | Consistent owner-only copy of the trace database only, refused unless the file holds just the trace table with the columns the store needs. Refuses an existing destination. Without `--trace-db` it uses the path the app uses. |
 | Restore | `medical-ai-admin restore --backup PATH --trace-db PATH` | Verifies the backup, writes a new owner-only file. Refuses an existing target. |
 
 Trace records are readable only by the participant whose search made them (owner decision D2, 17 December 2026). The owner is stored as a keyed digest, so a restore needs the same `MEDICAL_AI_TRACE_HMAC_KEY`; with another key, or from a backup made before owners were recorded, restored records answer 404 to everyone.

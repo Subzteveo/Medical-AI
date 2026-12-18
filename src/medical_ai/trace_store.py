@@ -24,6 +24,13 @@ class TraceStoreUnavailable(RuntimeError):
 _FALLBACK_OWNER_KEY = secrets.token_bytes(32)
 
 
+# Columns every trace database must have. ``owner_digest`` is not listed: it is added by migration to
+# a database written by an earlier build, so a database without it is still a valid trace database.
+REQUIRED_TRACE_COLUMNS: frozenset[str] = frozenset(
+    {"trace_id", "timestamp", "final_status", "query_digest", "payload_json"}
+)
+
+
 def trace_owner_digest(participant_id: str) -> str:
     """Keyed digest naming the participant whose search made a trace. Never the raw id.
 
