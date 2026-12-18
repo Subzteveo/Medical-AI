@@ -83,6 +83,10 @@ Repository text describes intent unless backed by execution evidence. Preserve t
 
 - [Tranche A contract preservation — 5 November 2026](evidence/tranche-a-contract-20261105/README.md) — SHA-256 pin, provenance and owner sign-off for the original 11 October 2026 *Alpha3 Tranche A: Medical Evidence Influence Control Kernel* implementation contract (Issue #26). The full text is held privately by the owner; the G0 checkpoint and A1 review remain derivative records.
 
+## Positioning records
+
+- **19 December 2026 — public-doc layer shipping-vs-direction rewrite** (`docs/full-doc-rewrite`). Six public documents were edited to make the Australian-first posture clearly a product direction and name live sources (PubMed, ClinicalTrials.gov) honestly; the alignment of the governing rule *a model is never evidence* and the inspectable-state design with the 1 November 2026 TGA CDSS exemption's "display the logic" condition (F2026L01167, Schedule 1 Part 3) was made explicit, with disclaimers that this is a design posture and not a TGA determination. Product position next to Therapeutic Guidelines (eTG), Australian Medicines Handbook (AMH), HealthPathways and the RACGP Red Book was added. No code, policy or test change. See the dated entry in `STATUS.md`. **Not merged**; maintainer-only merge.
+
 ## Dated, non-canonical coordination handoffs
 
 - [RET-EXP-001 v0.1](plans/RET-EXP-001-v0.1.md) — frozen offline lexical-baseline

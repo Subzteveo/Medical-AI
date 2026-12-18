@@ -42,6 +42,14 @@ Models may retrieve, classify, extract, compare, translate, explain, synthesise 
 
 Production influence remains governed by the Medical Evidence Influence Policy and the v0.2 influence-control architecture. Evidence authority and information-handling/PHI authority are separate dimensions and must remain independently enforceable.
 
+### Alignment with the 1 November 2026 CDSS exemption
+
+The 1 November 2026 amendment of the TGA's clinical-decision-support exemption (F2026L01167, Schedule 1 Part 3) tightened the exemption around a new condition that CDSS software must "display the clinical practice guidelines, calculations or logic used so a health professional can readily interpret and verify" any recommendation.
+
+The governing rule *a model is never evidence*, together with the design discipline of claim-level provenance, inspectable authority dimensions, inspectable PHI/data-plane state and fail-closed behaviour on high-consequence claims, is a deliberate architectural match for that condition.
+
+This alignment is a design posture of the north star. It is not a TGA determination, an exemption entitlement, or a representation that any current or future build will qualify. Any such determination would be product-specific, release-time and made by the TGA.
+
 ## Australian-first, globally extensible
 
 Australia is not a localization layer added after a US-first product. Australian evidence, terminology, jurisdiction and obligations are first-class product infrastructure.
@@ -59,6 +67,8 @@ Priority Australian authority and infrastructure includes, where licensing and i
 The architecture must remain globally extensible to trusted international evidence and regulators, including sources such as PubMed/PMC, ClinicalTrials.gov, WHO, FDA, EMA and comparable authoritative bodies.
 
 Jurisdiction must remain explicit. International evidence may inform an Australian user, but foreign regulatory status, labelling, recommendations or policy must never be silently presented as Australian authority.
+
+> **Current implementation state (19 December 2026).** No Australian regulatory, subsidy or terminology authority has been wired into the live source layer. The connected sources are PubMed (international literature index) and ClinicalTrials.gov (US-hosted trial registry). The deny-by-default source policy (`policies/source-policy-v0.1.yaml`) requires TGA for `au_regulatory_status` and PBS for `au_subsidy_status` and currently abstains on both because those adapters do not exist. The evidence-authority policy (`policies/evidence-authority-v0.2.yaml`) additionally denies any attempt to render an `AU_REGULATORY_APPROVAL` claim from PubMed or ClinicalTrials.gov. The Australian-first north-star direction is therefore intact as policy, enforced as abstention, and currently not delivered as a connected source.
 
 ## Product, not chatbot
 
