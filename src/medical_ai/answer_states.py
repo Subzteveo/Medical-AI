@@ -85,6 +85,28 @@ _COPY: dict[AnswerStatus, tuple[str, str, str]] = {
 }
 
 
+# HIGH_CONSEQUENCE_VERIFICATION_FAILED is also reached when the question is not
+# safety-related but a retrieved source holds a statement classified as high
+# consequence. The status and the whole-answer hold are unchanged; the page shows
+# these words instead, only when the recorded query plan says the question itself was
+# LOW or MODERATE. The page keeps a copy of this text (const sourceSafetyHold).
+SOURCE_SAFETY_HOLD: dict[str, str] = {
+    "headline": "A source mentions a safety topic",
+    "explanation": (
+        "Your question was not treated as a safety question. A source found for it mentions a medicine, "
+        "dose, treatment or other safety topic that this version cannot check, so no finding is shown for this search."
+    ),
+    "limit": "Safety statement in a source",
+    "detail": (
+        "A retrieved source contains a statement treated as safety-related. The extra checks for that kind "
+        "of statement are not available, so the whole answer is held back."
+    ),
+    "next": (
+        "Try a narrower question, or read the research directly on PubMed or ClinicalTrials.gov. "
+        "For doses, treatment choices or medicine risks, ask a pharmacist or doctor."
+    ),
+}
+
 def answer_state_catalogue() -> AnswerStateCatalogue:
     missing = set(AnswerStatus) - set(_COPY)
     if missing:

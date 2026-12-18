@@ -117,6 +117,10 @@ class PubMedConnector:
             for aid in article.findall(".//PubmedData/ArticleIdList/ArticleId"):
                 kind = aid.attrib.get("IdType", "").upper()
                 val = _text(aid)
+                # PubMed repeats the PMID as IdType="pubmed"; list it once. A
+                # different value is kept so a mismatch stays visible.
+                if kind == "PUBMED" and val == pmid:
+                    continue
                 if kind and val:
                     identifiers[kind] = val
 

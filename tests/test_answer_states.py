@@ -80,3 +80,24 @@ def test_answer_states_endpoint(monkeypatch):
     body = response.json()
     assert body == answer_state_catalogue().model_dump(mode="json")
     assert len(body["entries"]) == len(AnswerStatus)
+
+
+def _page_strings(name: str) -> dict[str, str]:
+    html = PAGE.read_text(encoding="utf-8")
+    body = re.search(rf"const {name} = \{{(.*?)\n\s*\}};", html, flags=re.DOTALL)
+    assert body, name
+    return dict(re.findall(r"([a-z]+): '([^']*)'", body.group(1)))
+
+
+def test_source_safety_hold_copy_matches_page_and_does_not_blame_the_question():
+    # A benign question is held when a retrieved source holds a statement classified as
+    # high consequence. The status and the whole-answer hold stay; only the words differ.
+    from medical_ai.answer_states import SOURCE_SAFETY_HOLD
+
+    assert _page_strings("sourceSafetyHold") == SOURCE_SAFETY_HOLD
+    assert set(SOURCE_SAFETY_HOLD) == {"headline", "explanation", "limit", "detail", "next"}
+    question_level = {e.status: e for e in answer_state_catalogue().entries}[AnswerStatus.HIGH_CONSEQUENCE_VERIFICATION_FAILED]
+    assert SOURCE_SAFETY_HOLD["headline"] != question_level.headline
+    for text in SOURCE_SAFETY_HOLD.values():
+        assert text.strip() and OVERCLAIMING.search(text) is None, text
+        assert "safety-related question" not in text and "\u2014" not in text, text
