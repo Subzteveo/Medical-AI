@@ -6,6 +6,27 @@ The product north star is simple on the surface and rigorous underneath: **Googl
 
 Developed by Oli and Stevie.
 
+## Open the app in your browser
+
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Subzteveo/Medical-AI?quickstart=1)
+
+The button starts a private copy of the latest `main` in your own GitHub Codespace and
+opens the app in a new tab. Nothing is hosted for anyone else.
+
+1. Click the button, then **Create codespace** (or **Resume** one you already have).
+   The first start takes a few minutes.
+2. Wait for the terminal to print `Invitation code (shown once): ...`. That terminal is
+   running `medical-ai-try`.
+3. The app opens in a new tab. If it does not, open the **Ports** tab and click the
+   globe next to port 8000. Leave the port private.
+4. Paste the invitation code into the sign-in page.
+
+For a new code, press Ctrl+C in that terminal and run `medical-ai-try` again. The
+codespace uses your own GitHub Codespaces allowance; stop it from
+<https://github.com/codespaces> when you finish. For research and learning only: do not
+enter personal or patient details. This is an engineering trial and authorizes no pilot,
+clinical use or release.
+
 ## Current status
 
 **Engineering alpha / pre-release development. Not approved for clinical use, diagnosis, prescribing, patient-specific treatment decisions, or public/commercial medical release.**

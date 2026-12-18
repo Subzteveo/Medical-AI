@@ -1,0 +1,13 @@
+{
+  "name": "Medical AI trial",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "postCreateCommand": "python -m pip install --disable-pip-version-check -e .",
+  "postAttachCommand": "medical-ai-try",
+  "forwardPorts": [8000],
+  "portsAttributes": {
+    "8000": {
+      "label": "Medical AI app",
+      "onAutoForward": "openBrowser"
+    }
+  }
+}

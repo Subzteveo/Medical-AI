@@ -8,6 +8,7 @@ smoke are exercised by the ``container-smoke`` CI job.
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 import tomllib
 from pathlib import Path
@@ -23,6 +24,9 @@ LOCK = ROOT / "deploy" / "requirements.lock.txt"
 ENV_EXAMPLE = ROOT / "deploy" / "medical-ai.env.example"
 CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 GITIGNORE = ROOT / ".gitignore"
+DEVCONTAINER = ROOT / ".devcontainer" / "devcontainer.json"
+README = ROOT / "README.md"
+CODESPACES_LINK = "https://codespaces.new/Subzteveo/Medical-AI?quickstart=1"
 
 PIN = re.compile(r"^(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)==(?P<version>[0-9][A-Za-z0-9._+!-]*)$")
 
@@ -445,3 +449,48 @@ def test_purge_units_run_daily_against_the_container_trace_path():
     assert "OnCalendar=daily" in timer
     assert "Persistent=true" in timer
     assert "WantedBy=timers.target" in timer
+
+
+def _devcontainer() -> dict[str, object]:
+    loaded: object = json.loads(DEVCONTAINER.read_text(encoding="utf-8"))
+    assert isinstance(loaded, dict)
+    return loaded  # type: ignore[return-value]
+
+
+def test_codespace_installs_the_app_and_starts_the_one_person_trial() -> None:
+    config = _devcontainer()
+    install = str(config["postCreateCommand"])
+    assert "pip install" in install and install.rstrip().endswith("-e .")
+    # The trial makes its own invitation and secrets at start; nothing is stored.
+    assert str(config["postAttachCommand"]).split()[0] == "medical-ai-try"
+
+
+def test_codespace_keeps_the_app_on_loopback_and_its_port_private() -> None:
+    config = _devcontainer()
+    text = DEVCONTAINER.read_text(encoding="utf-8")
+    assert config["forwardPorts"] == [8000]
+    ports = config["portsAttributes"]
+    assert isinstance(ports, dict)
+    port = ports["8000"]
+    assert isinstance(port, dict)
+    assert port["onAutoForward"] == "openBrowser"
+    assert "visibility" not in port
+    assert "medical-ai-serve" not in text
+    assert "--host" not in text and "0.0.0.0" not in text
+
+
+def test_codespace_carries_no_secrets_or_pilot_settings() -> None:
+    config = _devcontainer()
+    text = DEVCONTAINER.read_text(encoding="utf-8")
+    assert "containerEnv" not in config and "remoteEnv" not in config
+    assert "MEDICAL_AI_" not in text
+
+
+def test_readme_opens_the_app_in_a_codespace_with_its_limits_stated() -> None:
+    readme = README.read_text(encoding="utf-8")
+    assert f"(https://github.com/codespaces/badge.svg)]({CODESPACES_LINK})" in readme
+    section = readme.split("## Open the app in your browser", 1)[1].split("\n## ", 1)[0]
+    flat = " ".join(section.split()).lower()  # README lines wrap mid-sentence
+    assert "medical-ai-try" in flat
+    assert "do not enter personal or patient details" in flat
+    assert "leave the port private" in flat
