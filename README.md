@@ -85,11 +85,7 @@ flowchart TB
 
 ---
 
-## How to try it
-
-There are three ways to try the app. All of them are **for research and learning only** and authorise no pilot, clinical use or release.
-
-### 1) In your browser via GitHub Codespaces
+## Open the app in your browser
 
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/Subzteveo/Medical-AI?quickstart=1)
 
@@ -106,7 +102,7 @@ The codespace uses your own GitHub Codespaces allowance; stop it from <https://g
 
 > Research and learning only. Do not enter personal or patient details. This is an engineering trial and authorises no pilot, clinical use or release.
 
-### 2) On your own computer
+## Try it on your own computer
 
 ```bash
 python -m pip install -e .
@@ -124,9 +120,9 @@ Any address other than `127.0.0.1`, `::1` or `localhost` is refused, and so is a
 
 Live searches need this computer to reach PubMed and ClinicalTrials.gov.
 
-### 3) Sharing with people who have no developer tools
+## Share with a link
 
-A proposed one-link, invitation-only setup on Render's free plan is described in [`docs/SHARE_WITH_A_LINK.md`](docs/SHARE_WITH_A_LINK.md). Nothing is online until the owner creates it and presses **Deploy**.
+A proposed one-link, invitation-only setup on Render's free plan is described in [`docs/SHARE_WITH_A_LINK.md`](docs/SHARE_WITH_A_LINK.md). Nothing is online until the owner creates it and presses **Deploy**. For research and learning only; this authorises no pilot, clinical use or release.
 
 ---
 
