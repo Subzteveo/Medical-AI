@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import os
 import secrets
+import socket
 import sys
 import tempfile
 from collections.abc import Sequence
@@ -26,6 +27,10 @@ PROG = "medical-ai-try"
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 INVITE_DAYS = 7
 REFUSAL = "medical-ai-try serves this computer only; use medical-ai-serve behind TLS for anyone else"
+BUSY = (
+    "port {port} is already in use, so no invitation was made. If Medical AI is already running, "
+    "use the code it showed when it started, or stop it and run medical-ai-try again; --port picks another port"
+)
 
 
 @dataclass(frozen=True)
@@ -40,6 +45,20 @@ def _url(host: str, port: int) -> str:
     if ":" in shown:
         shown = f"[{shown}]"
     return f"http://{shown}:{port}/"
+
+
+def _port_in_use(host: str, port: int) -> bool:
+    """True when something already listens on ``host:port``, so a new trial could not start."""
+
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    with socket.socket(family, socket.SOCK_STREAM) as probe:
+        # Bind the way the server does, so a port closed moments ago is not reported busy.
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind((host, port))
+        except OSError:
+            return True
+    return False
 
 
 def prepare_local_trial(state_dir: Path, host: str, port: int) -> LocalTrial:
@@ -96,6 +115,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     host: str = args.host
     port: int = args.port
     state_arg: Path | None = args.state_dir
+    # Check before any state or invitation exists: a code printed for a server that
+    # cannot bind would be rejected by whatever already holds the port.
+    if host in LOOPBACK_HOSTS and 1 <= port <= 65535 and _port_in_use(host, port):
+        print(f"{PROG}: {BUSY.format(port=port)}", file=sys.stderr)
+        raise SystemExit(2)
     state_dir = state_arg if state_arg is not None else Path(tempfile.mkdtemp(prefix="medical-ai-try-"))
     trial = prepare_local_trial(state_dir, host, port)
 

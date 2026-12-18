@@ -494,3 +494,5 @@ def test_readme_opens_the_app_in_a_codespace_with_its_limits_stated() -> None:
     assert "medical-ai-try" in flat
     assert "do not enter personal or patient details" in flat
     assert "leave the port private" in flat
+    # Reopening a running codespace makes no new code; say how to get one.
+    assert "already in use" in flat and "pkill -f medical-ai-try" in flat

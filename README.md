@@ -21,8 +21,11 @@ opens the app in a new tab. Nothing is hosted for anyone else.
    globe next to port 8000. Leave the port private.
 4. Paste the invitation code into the sign-in page.
 
-For a new code, press Ctrl+C in that terminal and run `medical-ai-try` again. The
-codespace uses your own GitHub Codespaces allowance; stop it from
+For a new code, press Ctrl+C in that terminal and run `medical-ai-try` again. If you
+reopen the codespace while the app is still running, the new terminal says port 8000 is
+already in use and makes no new code: use the first code, or run
+`pkill -f medical-ai-try` and then `medical-ai-try`. The codespace uses your own GitHub
+Codespaces allowance; stop it from
 <https://github.com/codespaces> when you finish. For research and learning only: do not
 enter personal or patient details. This is an engineering trial and authorizes no pilot,
 clinical use or release.
@@ -118,7 +121,8 @@ change with `--port`). It prints the address to open and the invitation code onc
 its own line; paste the code into the sign-in page. Press Ctrl+C to stop. `--check`
 prepares and checks everything without starting the server, and `--state-dir PATH`
 keeps the folder (it must be new or private to you). Any address other than
-`127.0.0.1`, `::1` or `localhost` is refused: other people need `medical-ai-serve`
+`127.0.0.1`, `::1` or `localhost` is refused, and so is a port already in use, before
+any invitation is made. Other people need `medical-ai-serve`
 behind HTTPS (see `deploy/`). Live searches need this computer to reach PubMed and
 ClinicalTrials.gov. This is for engineering trials only and authorizes no pilot or
 release.
