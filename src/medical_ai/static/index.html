@@ -34,7 +34,7 @@ button[type=submit]{justify-self:start;background:var(--deep);color:white;border
 #status{min-height:1.5em;font-weight:750;color:var(--green);margin:5px 0;overflow-wrap:anywhere}.panel{margin:0}.results{display:grid;gap:16px}.state{background:var(--soft);border-left:4px solid var(--green);border-radius:7px;padding:12px 15px;margin:12px 0 15px;font-size:13px}.state code{display:block;overflow-wrap:anywhere;font-weight:800}
 .state.blocked{background:#f7eeec;border-left-color:#963e40}.state.caution{background:#fbf1e1;border-left-color:#b67a24}
 .answer{white-space:pre-wrap;line-height:1.62}.answer li{margin:12px 0}.source{border-top:1px solid #e1e9e3;padding:15px 0}.source:first-child{border-top:0}.meta{font-size:14px;color:var(--muted);overflow-wrap:anywhere}details summary{cursor:pointer;font-weight:750}#trace p{overflow-wrap:anywhere}
-.passport{white-space:normal;border:1px solid var(--line);border-radius:9px;padding:14px;margin:12px 0;overflow-wrap:anywhere}.passport summary{color:var(--deep)}.passport blockquote{margin:12px 0;padding:12px 16px;border-left:3px solid #91afa0;background:var(--soft);white-space:pre-wrap}.passport mark{background:#f1dfac;color:var(--ink)}.passport h3{font-size:16px;margin-bottom:6px}.passport p{margin:8px 0}.boundary-row{padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.boundary-row p{margin:4px 0;font-size:14px}.boundary-label{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.5px}.boundary-row[data-boundary-state=failed] .boundary-label{color:#8b3434}.boundary-row[data-boundary-state=unknown] .boundary-label{color:#76551a}
+.passport{white-space:normal;border:1px solid var(--line);border-radius:9px;padding:14px;margin:12px 0;overflow-wrap:anywhere}.passport summary{color:var(--deep)}.passport blockquote{margin:12px 0;padding:12px 16px;border-left:3px solid #91afa0;background:var(--soft);white-space:pre-wrap}.passport mark{background:#f1dfac;color:var(--ink)}.section-label{display:block;font-weight:750;margin-top:6px}.passport h3{font-size:16px;margin-bottom:6px}.passport p{margin:8px 0}.boundary-row{padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.boundary-row p{margin:4px 0;font-size:14px}.boundary-label{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.5px}.boundary-row[data-boundary-state=failed] .boundary-label{color:#8b3434}.boundary-row[data-boundary-state=unknown] .boundary-label{color:#76551a}
 .rules{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.rules article{padding:18px;background:var(--soft);border:1px solid #d3e2d3;border-radius:11px}.rules strong{display:block;font-size:13px}.rules p{font-size:12px;color:var(--muted);margin:4px 0 0}
 .view-head{display:flex;justify-content:space-between;gap:18px;align-items:end;margin-bottom:19px}.view-head p{font-size:14px;color:var(--muted);max-width:68ch;margin:0}
 .diagram{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}.column{padding:18px 15px;min-width:0}.column:nth-child(odd){background:#edf3ed}.column h3{font:500 25px/1.13 Georgia,serif;margin:12px 0}.column p,.column dd{font-size:12px;color:var(--muted)}.column dt{font-size:13px;font-weight:800;border-top:1px solid var(--line);padding-top:11px;margin-top:13px}.column dd{margin:4px 0}
@@ -211,6 +211,21 @@ const statusTitles = {
   SOURCE_UNAVAILABLE: 'Research sources are unavailable right now',
   INFLUENCE_DENIED: 'We cannot show a supported finding'
 };
+// Same status and same whole-answer hold, but caused by a source sentence rather than
+// the question. Mirrors SOURCE_SAFETY_HOLD in answer_states.py.
+const sourceSafetyHold = {
+  headline: 'A source mentions a safety topic',
+  explanation: 'Your question was not treated as a safety question. A source found for it mentions a medicine, dose, treatment or other safety topic that this version cannot check, so no finding is shown for this search.',
+  limit: 'Safety statement in a source',
+  detail: 'A retrieved source contains a statement treated as safety-related. The extra checks for that kind of statement are not available, so the whole answer is held back.',
+  next: 'Try a narrower question, or read the research directly on PubMed or ClinicalTrials.gov. For doses, treatment choices or medicine risks, ask a pharmacist or doctor.'
+};
+// Only a recorded LOW or MODERATE question plan selects the source wording; a missing
+// or unknown level keeps the question-level wording.
+function isSourceSafetyHold(data, integrity) {
+  return Boolean(integrity) && data.status === 'HIGH_CONSEQUENCE_VERIFICATION_FAILED'
+    && ['LOW', 'MODERATE'].includes(data.trace?.query_plan?.consequence_level);
+}
 function displayRegion(value) { return ({AU:'Australia', US:'United States', INTERNATIONAL:'International'})[value] || 'Region not provided'; }
 function requireIntegrity(condition) { if (!condition) throw new Error('Response provenance is inconsistent'); }
 function idSet(ids, required = false) {
@@ -358,6 +373,25 @@ function appendText(parent, tag, text, cls) {
   parent.appendChild(el);
   return el;
 }
+// PubMed sends some structured abstracts with no space after each heading
+// ("ObjectiveTo gather"). A known heading at the start of the text or straight after
+// a full stop is shown on its own line. Display only: the text still reads exactly as
+// the source, so quotes keep matching word for word.
+const runTogetherHeading = /(^|[.!?]\s*)(Objectives?|Background|Introduction|Purpose|Aims?|Context|Methods?|Design|Setting|Participants|Interventions?|Measurements|Results|Findings|Conclusions?|Interpretation|Discussion|Significance|Applications?|Limitations)(?=[A-Z][a-z])/g;
+function headingRanges(text) {
+  return [...text.matchAll(runTogetherHeading)].map(match => [match.index + match[1].length, match.index + match[0].length]);
+}
+function appendSectioned(parent, text, from = 0, to = text.length, ranges = headingRanges(text)) {
+  let at = from;
+  for (const [start, end] of ranges) {
+    if (start < from || end > to) continue;
+    if (start > at) parent.appendChild(document.createTextNode(text.slice(at, start)));
+    appendText(parent, 'span', text.slice(start, end), 'section-label');
+    at = end;
+  }
+  if (to > at) parent.appendChild(document.createTextNode(text.slice(at, to)));
+  return parent;
+}
 
 function recorded(value) { return typeof value === 'string' && value.trim() ? value : 'Not supplied'; }
 function passportFact(parent, label, value) { appendText(parent, 'p', `${label}: ${recorded(value)}`, 'meta'); }
@@ -378,9 +412,11 @@ function appendPassport(parent, claim, data) {
       appendText(details, 'p', 'Section: ' + recorded(passage.section), 'meta');
       const quote = appendText(details, 'blockquote', '');
       const start = passage.text.indexOf(claim.claim_text);
-      quote.appendChild(document.createTextNode(passage.text.slice(0, start)));
-      appendText(quote, 'mark', claim.claim_text);
-      quote.appendChild(document.createTextNode(passage.text.slice(start + claim.claim_text.length)));
+      const end = start + claim.claim_text.length;
+      const ranges = headingRanges(passage.text);
+      appendSectioned(quote, passage.text, 0, start, ranges);
+      appendSectioned(appendText(quote, 'mark', ''), passage.text, start, end, ranges);
+      appendSectioned(quote, passage.text, end, passage.text.length, ranges);
     }
   }
 }
@@ -397,13 +433,13 @@ const answerStatesReady = fetch('/v1/answer-states', { credentials: 'same-origin
       answerStateCatalogue = new Map(data.entries.map(entry => [entry.status, entry]));
   })
   .catch(() => {});
-async function showNextStep(status, renderId) {
+async function showNextStep(status, renderId, sourceHold = false) {
   const next = document.getElementById('state-next');
   next.textContent = ''; next.hidden = true;
   await answerStatesReady;
   const entry = answerStateCatalogue?.get(status);
   if (!entry || renderId !== renderCount) return;
-  next.textContent = 'Next step: ' + entry.next_action;
+  next.textContent = 'Next step: ' + (sourceHold ? sourceSafetyHold.next : entry.next_action);
   next.hidden = false;
 }
 function notRecorded(value) { return typeof value === 'string' && value.trim() ? value : 'Not recorded'; }
@@ -494,7 +530,7 @@ document.getElementById('export-result').addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 });
 
-function renderBoundaries(data, integrity) {
+function renderBoundaries(data, integrity, sourceHold = false) {
   const panel = document.getElementById('boundaries');
   panel.textContent = '';
   function row(label, explanation) {
@@ -519,7 +555,8 @@ function renderBoundaries(data, integrity) {
       INFLUENCE_DENIED: ['Cannot show a finding', 'The required checks did not allow this information to be displayed.'],
       JURISDICTION_UNCLEAR: ['Region unclear', 'We could not establish which country’s rules apply.']
     };
-    if (limits[data.status]) row(...limits[data.status]);
+    if (sourceHold) row(sourceSafetyHold.limit, sourceSafetyHold.detail);
+    else if (limits[data.status]) row(...limits[data.status]);
     if (!data.influence_decisions.length) row('Some checks are not recorded', 'A missing check should not be taken as a successful one.');
     if (data.influence_decisions.some(decision => decision.status !== 'ALLOW'))
       row('Result withheld', 'The recorded checks did not permit use of this information.');
@@ -559,13 +596,15 @@ form.addEventListener('submit', async (event) => {
     // An empty search is a retrieval outcome, not a shortcoming of the question.
     const noResults = integrity && data.status === 'EVIDENCE_INSUFFICIENT'
       && Array.isArray(data.trace.safety_flags) && data.trace.safety_flags.includes('RETRIEVAL_NO_RESULTS');
-    const stateTitle = noResults ? 'No matching research was found' : statusTitles[displayStatus];
+    const sourceHold = isSourceSafetyHold(data, integrity);
+    const stateTitle = noResults ? 'No matching research was found'
+      : sourceHold ? sourceSafetyHold.headline : statusTitles[displayStatus];
     statusEl.textContent = stateTitle || 'Search finished';
     const state = document.getElementById('state-banner');
     state.hidden = false;
     document.getElementById('state-code').textContent = stateTitle || 'No result available';
     state.className = 'state ' + (supportedStates.has(displayStatus) ? '' : 'caution');
-    showNextStep(displayStatus, ++renderCount);
+    showNextStep(displayStatus, ++renderCount, sourceHold);
     // Render structured verified claims rather than raw Markdown text or untrusted HTML.
     answer.textContent = '';
     const passedClaims = integrity && supportedStates.has(data.status) ? data.claims : [];
@@ -585,6 +624,7 @@ form.addEventListener('submit', async (event) => {
       };
       appendText(answer, 'p', noResults
         ? 'No matching research was found for this search. That does not mean no research exists. Try fewer words, or ask about one topic at a time.'
+        : sourceHold ? sourceSafetyHold.explanation
         : descriptions[displayStatus] || 'No supported finding could be shown.');
       if (!integrity) appendText(answer, 'p', 'We could not check this result. No finding is shown. You can try the search again.');
     } else {
@@ -597,7 +637,7 @@ form.addEventListener('submit', async (event) => {
         if (publication?.source_type === 'indexed_biomedical_literature') {
           appendText(item, 'strong', 'From published research: ');
         }
-        appendText(item, 'span', claim.claim_text, 'claim-text');
+        appendSectioned(appendText(item, 'span', '', 'claim-text'), claim.claim_text);
         item.appendChild(document.createTextNode(' '));
         (claim.source_ids || []).forEach((sid, idx) => {
           const src = sourceMap.get(sid);
@@ -621,7 +661,7 @@ form.addEventListener('submit', async (event) => {
         sources.appendChild(box);
       });
     }
-    renderBoundaries(data, integrity);
+    renderBoundaries(data, integrity, sourceHold);
     showResultRecord(data, integrity);
     if (integrity) {
       const searched = new Set(data.trace.connectors_used.map(name =>

@@ -106,6 +106,43 @@ async function run() {
     assert.ok(document.getElementById('boundaries').textContent.includes('Study quality not assessed'), `${name}: missing study-quality limitation`);
     assert.ok(document.getElementById('boundaries').textContent.includes('Australian medicine rules not checked'), `${name}: missing source limitation`);
   }
+  // A hold caused by a source sentence must not blame the question. Anything but a
+  // recorded LOW or MODERATE question keeps the question-level wording (fail closed).
+  const hold = fixtures.source_safety_hold;
+  for (const level of ['MODERATE', 'LOW', 'HIGH', undefined, 'UNEXPECTED']) {
+    payload = structuredClone(fixtures.source_safety);
+    assert.equal(payload.status, 'HIGH_CONSEQUENCE_VERIFICATION_FAILED');
+    assert.equal(payload.trace.query_plan.consequence_level, 'MODERATE');
+    if (level === undefined) delete payload.trace.query_plan.consequence_level;
+    else payload.trace.query_plan.consequence_level = level;
+    document.getElementById('query-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+    await new Promise(resolve => setImmediate(resolve));
+    const fromSource = level === 'MODERATE' || level === 'LOW';
+    const shown = document.getElementById('state-code').textContent;
+    assert.equal(shown, fromSource ? hold.headline : 'We cannot verify this safety-related question', `${level}: headline`);
+    assert.equal(document.getElementById('answer').textContent, fromSource ? hold.explanation : 'We cannot safely check this treatment or safety question.', `${level}: explanation`);
+    assert.equal(document.getElementById('boundaries').textContent.includes(hold.detail), fromSource, `${level}: limit`);
+    assert.equal(document.getElementById('boundaries').textContent.includes('Safety question not checked'), !fromSource, `${level}: question limit`);
+    assert.equal(document.getElementById('state-next').textContent, 'Next step: ' + (fromSource ? hold.next
+      : fixtures.answer_states.entries.find(entry => entry.status === payload.status).next_action), `${level}: next step`);
+    assert.equal(document.querySelectorAll('.passport').length, 0, `${level}: finding shown`);
+  }
+  // Run-together abstract headings are shown apart, without changing the quoted words.
+  payload = structuredClone(fixtures.structured);
+  document.getElementById('query-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+  await new Promise(resolve => setImmediate(resolve));
+  const structuredClaim = document.querySelector('#answer .claim-text');
+  assert.equal(structuredClaim.textContent, payload.claims[0].claim_text, 'quoted words changed');
+  assert.deepEqual([...structuredClaim.querySelectorAll('.section-label')].map(node => node.textContent), ['Objective', 'Results']);
+  const quoted = document.querySelector('.passport blockquote');
+  assert.equal(quoted.textContent, payload.passages[0].text, 'passage words changed');
+  assert.equal(quoted.querySelector('mark').textContent, payload.claims[0].claim_text);
+  assert.deepEqual([...quoted.querySelectorAll('.section-label')].map(node => node.textContent), ['Objective', 'Results']);
+  // A heading word inside ordinary prose is left alone.
+  payload = structuredClone(supportedFixture);
+  document.getElementById('query-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(document.querySelectorAll('#answer .section-label').length, 0);
   payload = structuredClone(fixtures.insufficient);
   payload.status = payload.trace.final_status = 'SOURCE_UNAVAILABLE';
   payload.trace.connectors_used = ['pubmed-eutils'];
