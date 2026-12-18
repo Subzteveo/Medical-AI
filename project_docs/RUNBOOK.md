@@ -127,8 +127,17 @@ Roll back when step 5 of an upgrade fails or the owner asks.
    curl -fsS https://YOUR-DOMAIN/health/ready
    ```
 
-3. Remove the `MEDICAL_AI_IMAGE_TAG` line again before the next upgrade, or the next
-   build will not be the image that starts.
+3. Put the known-good image back under its usual name, then clear the override. Until you
+   do, `medical-ai:local` is still the failed build, and the next upgrade copies it over
+   `medical-ai:previous`, the only good image you have.
+
+   ```bash
+   sudo docker tag medical-ai:previous medical-ai:local
+   ```
+
+   Then delete the `MEDICAL_AI_IMAGE_TAG` line from `/etc/medical-ai/medical-ai.env` (or
+   the next build will not be the image that starts), run `sudo systemctl restart medical-ai`
+   and check `/health/ready` again.
 
 Unproven: whether an older release can read a trace database that a newer release has
 already changed (the newer release adds an `owner_digest` column in place). If the older
@@ -284,12 +293,14 @@ copy"). Run the drill on a scratch file, never over the live database, and recor
 date, who ran it, how long it took and what happened. The drill is `proposed` and
 `unproven` until someone has run it on a host and written that record.
 
-Back up (a consistent copy while the app runs; the command refuses an existing `--out`):
+Back up (a consistent copy while the app runs; the command refuses an existing `--out`,
+and with no `--trace-db` it copies the database the app is using, even if the env file
+overrides its path):
 
 ```bash
 sudo docker compose --env-file /etc/medical-ai/medical-ai.env \
   -f /opt/medical-ai/deploy/docker-compose.yml exec -T app \
-  medical-ai-admin backup --trace-db /var/lib/medical-ai/medical_ai_traces.sqlite3 \
+  medical-ai-admin backup \
   --out /var/lib/medical-ai/traces-backup-YYYYMMDD.sqlite3
 ```
 

@@ -435,8 +435,11 @@ def test_purge_units_run_daily_against_the_container_trace_path():
     assert "docker compose" in command and ENV_FILE_FLAG in command
     assert "-f /opt/medical-ai/deploy/docker-compose.yml" in command
     assert " exec -T app medical-ai-admin purge-traces" in command
-    assert f"--trace-db {trace_db}" in command
-    assert command.endswith("--older-than-days 90")
+    # No path in the unit. The container resolves it from its own environment, so an
+    # overridden MEDICAL_AI_TRACE_DB in the env file is the file that gets purged.
+    assert "--trace-db" not in command, trace_db
+    assert command.endswith("purge-traces --older-than-days 90")
+    assert "env_file: /etc/medical-ai/medical-ai.env" in COMPOSE.read_text(encoding="utf-8")
 
     timer = [line.strip() for line in PURGE_TIMER.read_text(encoding="utf-8").splitlines()]
     assert "OnCalendar=daily" in timer

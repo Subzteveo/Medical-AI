@@ -69,7 +69,7 @@ Calls made while executing the plan:
 
 | Check | Result |
 |---|---|
-| `python -m pytest -p no:warnings` | **762 passed** (744 before this task; 755 when the task's commit was made; +7 from the review fix pass in section 6) |
+| `python -m pytest -p no:warnings` | **772 passed** (744 before this task; 755 when the task's commit was made; +7 from the review fix pass in section 6; +10 from the follow-up in section 7) |
 | Type-safety gate (strict Pyright, influence-boundary guard) | passed, 0 errors |
 | `verify_source_checksums.py`, `check_repo_hygiene.py`, `verify_package_policies.py` | passed (after the manifest update) |
 | Alpha3 harness | ran; 4/4 required passed, 2 blocked, 3 unproven (unchanged) |
@@ -101,3 +101,15 @@ Fixed in one pass, each with a test seen failing first (suite 762 passed afterwa
 
 Deferred as Minor, not fixed: `/docs` allows all of `cdn.jsdelivr.net` for scripts; bearer-token checks on `/v1/*` are not rate-limited and each 401 re-reads the allowlist; `backup` follows a symlinked source and `purge-traces` pointed at a wrong SQLite file adds the trace table and column to it; the keyboard check accepts any non-`none` box-shadow as a focus indicator and can pass without one; the trace directory is made 0700 only when the store creates it; the live-smoke workflow installs with `pip install -e .` rather than the lock file.
 
+## 7. Follow-up: four automated review findings
+
+After the pull request was marked ready, the Copilot reviewer posted four findings on head `c5f4748`. Each was read against the code and the first three were reproduced or shown by a failing test before any change; all four were real. Fixed in one pass, each test seen failing first (suite 772 passed afterwards):
+
+| Finding (reviewer's grade) | Fix | Test |
+|---|---|---|
+| Medium: the purge unit hard-coded the image's default trace path, so with `MEDICAL_AI_TRACE_DB` overridden in the env file it either failed on a missing file or purged a stale file while the live records stayed | `purge-traces` and `backup` take an optional `--trace-db` and default to the path the app uses; the unit names no path, so the container resolves it from its own environment. `restore` still needs an explicit new path | `test_cli_purge_without_trace_db_uses_the_configured_path` (a stale file at the default is left alone), `test_cli_purge_without_trace_db_refuses_a_missing_configured_path`, `test_cli_backup_without_trace_db_uses_the_configured_path`; `test_purge_units_run_daily_against_the_container_trace_path` was changed to require that the unit carries no path and that compose still loads the env file |
+| Medium: `restore` (and `backup`) accepted an `execution_traces` table with the wrong columns, then every lookup failed with "no such column: payload_json" | The check also requires the five columns the store creates (`REQUIRED_TRACE_COLUMNS`); `owner_digest` stays optional because the store adds it to an older database | `test_backup_refuses_a_trace_table_without_the_trace_columns`, `test_restore_refuses_a_backup_whose_trace_table_lacks_the_trace_columns`; guards: `test_a_database_from_before_owner_scoping_can_still_be_backed_up_and_restored`, `test_required_trace_columns_match_the_columns_the_store_creates` |
+| Medium: if Chromium failed to launch, the accessibility script never stopped the server it had started, so Node did not exit | `chromium.launch()` moved inside the `try`; cleanup closes the browser only if one started | `test_a11y_script_stops_its_server_when_the_browser_will_not_launch` (a structural check on the script). By hand, with the browser path made missing: before the fix Node was still running when `timeout` killed it at 45 s (exit 124); after, it exits 1 at once with no server left. That hand run is not part of the suite |
+| Low: after a rollback `medical-ai:local` is still the failed build, so the next upgrade's `docker tag medical-ai:local medical-ai:previous` would overwrite the only good image | Rollback step 3 retags `medical-ai:previous` as `medical-ai:local` before the override is deleted | `test_runbook_rollback_puts_the_known_good_image_back_under_the_local_name` |
+
+The changed purge-unit test was not weakened to pass: it used to require the fixed path and now requires that no path is written, which is the behaviour the finding asked for. The unit and the rollback procedure remain proposed and unproven on a host. A full accessibility run after the change passed (axe 4.14.1, 6 pages, 0 violation groups). HawkScan still did not run (blocked, as above).

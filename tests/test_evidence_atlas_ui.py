@@ -76,6 +76,17 @@ def test_visual_workflow_runs_the_accessibility_script():
     assert "/tmp/medical-ai-evidence-atlas-a11y/" in upload["with"]["path"]
 
 
+def test_a11y_script_stops_its_server_when_the_browser_will_not_launch():
+    # If chromium.launch() rejects outside the try/finally, the already started FastAPI child is
+    # never stopped and its open pipes keep Node running instead of reporting the failure.
+    source = A11Y_SCRIPT.read_text(encoding="utf-8")
+    body = source[source.index("async function run()"):]
+    assert body.index("chromium.launch(") > body.index("try {"), "launch must run inside the try"
+    cleanup = body[body.index("} finally {"):]
+    assert "server.stop()" in cleanup
+    assert "if (browser)" in cleanup, "cleanup must cope with a browser that never started"
+
+
 def test_browser_scripts_share_one_server_helper():
     assert "exports" in SERVER_HELPER.read_text(encoding="utf-8") and "startServer" in SERVER_HELPER.read_text(encoding="utf-8")
     for script in (E2E_SCRIPT, A11Y_SCRIPT):

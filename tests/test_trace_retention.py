@@ -291,6 +291,110 @@ def test_restore_refuses_a_backup_that_also_holds_session_data(tmp_path: Path):
     assert not target.exists()
 
 
+def _wrong_columns_db(path: Path) -> None:
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("CREATE TABLE execution_traces (unrelated TEXT)")
+
+
+def test_backup_refuses_a_trace_table_without_the_trace_columns(tmp_path: Path):
+    path = tmp_path / "wrong.sqlite3"
+    _wrong_columns_db(path)
+    out = tmp_path / "backup.sqlite3"
+    assert admin_cli.main(["backup", "--trace-db", str(path), "--out", str(out)]) == 1
+    assert not out.exists()
+
+
+def test_restore_refuses_a_backup_whose_trace_table_lacks_the_trace_columns(tmp_path: Path):
+    # It would otherwise "succeed" and then fail every lookup with "no such column: payload_json".
+    backup = tmp_path / "wrong.sqlite3"
+    _wrong_columns_db(backup)
+    target = tmp_path / "restored" / "traces.sqlite3"
+    assert admin_cli.main(["restore", "--backup", str(backup), "--trace-db", str(target)]) == 1
+    assert not target.exists()
+
+
+def test_a_database_from_before_owner_scoping_can_still_be_backed_up_and_restored(tmp_path: Path):
+    # owner_digest is added by migration, so a database without it is still a valid trace database.
+    path = tmp_path / "old-build.sqlite3"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute(
+            "CREATE TABLE execution_traces (trace_id TEXT PRIMARY KEY, timestamp TEXT NOT NULL,"
+            " final_status TEXT NOT NULL, query_digest TEXT, payload_json TEXT NOT NULL)"
+        )
+        db.execute(
+            "INSERT INTO execution_traces VALUES ('trace-old', ?, 'SUPPORTED', NULL, '{\"trace_id\": \"trace-old\"}')",
+            (NOW.isoformat(),),
+        )
+    backup = tmp_path / "backup.sqlite3"
+    restored = tmp_path / "new-host" / "traces.sqlite3"
+    assert admin_cli.main(["backup", "--trace-db", str(path), "--out", str(backup)]) == 0
+    assert admin_cli.main(["restore", "--backup", str(backup), "--trace-db", str(restored)]) == 0
+    record = SQLiteTraceStore(restored).get("trace-old")
+    assert record is not None and record["trace_id"] == "trace-old"
+
+
+def test_required_trace_columns_match_the_columns_the_store_creates(tmp_path: Path):
+    path = tmp_path / "traces.sqlite3"
+    SQLiteTraceStore(path)
+    with closing(sqlite3.connect(path)) as db:
+        created = {row[1] for row in db.execute("PRAGMA table_info(execution_traces)")}
+    assert created - {"owner_digest"} == set(trace_store.REQUIRED_TRACE_COLUMNS)
+
+
+# --- admin commands: the path the running app uses -----------------------------
+
+
+def _configured_and_stale(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    """An overridden trace path holding the live records, and a stale file at the image default."""
+    home = tmp_path / "home"
+    stale = home / ".medical_ai" / "medical_ai_traces.sqlite3"
+    stale.parent.mkdir(parents=True)
+    SQLiteTraceStore(stale)
+    _put(stale, "stale-old", datetime.now(timezone.utc) - timedelta(days=300))
+    configured = tmp_path / "override" / "traces.sqlite3"
+    configured.parent.mkdir()
+    SQLiteTraceStore(configured)
+    _put(configured, "live-old", datetime.now(timezone.utc) - timedelta(days=120))
+    _put(configured, "live-recent", datetime.now(timezone.utc) - timedelta(days=2))
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("MEDICAL_AI_TRACE_DB", str(configured))
+    return configured, stale
+
+
+def test_cli_purge_without_trace_db_uses_the_configured_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    # The purge unit passes no path: the container resolves it, as the app does, so an
+    # overridden MEDICAL_AI_TRACE_DB is purged and a stale file elsewhere is left alone.
+    configured, stale = _configured_and_stale(tmp_path, monkeypatch)
+    assert admin_cli.main(["purge-traces", "--older-than-days", "90"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"deleted": 1}
+    assert _ids(configured) == ["live-recent"]
+    assert _ids(stale) == ["stale-old"]
+
+
+def test_cli_purge_without_trace_db_refuses_a_missing_configured_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    missing = tmp_path / "absent" / "traces.sqlite3"
+    monkeypatch.setenv("MEDICAL_AI_TRACE_DB", str(missing))
+    assert admin_cli.main(["purge-traces", "--older-than-days", "90"]) == 1
+    assert not missing.parent.exists()
+
+
+def test_cli_backup_without_trace_db_uses_the_configured_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    configured, _stale = _configured_and_stale(tmp_path, monkeypatch)
+    out = tmp_path / "backup.sqlite3"
+    assert admin_cli.main(["backup", "--out", str(out)]) == 0
+    assert _ids(out) == _ids(configured)
+
+
+def test_cli_trace_db_flag_still_wins_over_the_configured_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    _configured, stale = _configured_and_stale(tmp_path, monkeypatch)
+    assert admin_cli.main(["purge-traces", "--trace-db", str(stale), "--older-than-days", "90"]) == 0
+    assert _ids(stale) == []
+
+
 def test_restore_refuses_existing_target(tmp_path: Path):
     path = _seeded(tmp_path)
     backup = tmp_path / "backup.sqlite3"
