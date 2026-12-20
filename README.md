@@ -139,7 +139,7 @@ Live searches need this computer to reach PubMed and ClinicalTrials.gov.
 
 ## Share with a link
 
-A proposed one-link, invitation-only setup on Render's free plan is described in [`docs/SHARE_WITH_A_LINK.md`](docs/SHARE_WITH_A_LINK.md). Nothing is online until the owner creates it and presses **Deploy**. For research and learning only; this authorises no pilot, clinical use or release.
+An invitation-only Render setup is described in [`docs/SHARE_WITH_A_LINK.md`](docs/SHARE_WITH_A_LINK.md). **A Singapore-hosted Render service already exists:** the connected Render workspace reported a live deployment from 19 December 2026, commit `61a7185484e06434c71ea12f2d2e9fb6f85ce58a` (checked 21 December 2026). That is a hosting control-plane observation, **not** a verified tester login, an approved Australian-hosting exception, or a pilot/public/clinical release. The existing hosting/privacy approval gate and **NO-GO** release decision remain in force. Do not invite users, expand access or redeploy without the applicable approvals.
 
 ---
 
