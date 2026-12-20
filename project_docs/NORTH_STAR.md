@@ -44,11 +44,11 @@ Production influence remains governed by the Medical Evidence Influence Policy a
 
 ### Alignment with the 1 November 2026 CDSS exemption
 
-The 1 November 2026 amendment of the TGA's clinical-decision-support exemption (F2026L01167, Schedule 1 Part 3) tightened the exemption around a new condition that CDSS software must "display the clinical practice guidelines, calculations or logic used so a health professional can readily interpret and verify" any recommendation.
+The 1 November 2026 amendment of the TGA's clinical-decision-support exemption (F2026L01167, Schedule 1 Part 3) clarified the existing exemption criteria — the TGA's own announcement states the amendments "do not change the scope of the CDSS exemption or introduce new regulatory requirements." The clarified criteria include that CDSS software must "display the clinical practice guidelines, calculations or logic used so a health professional can readily interpret and verify" any recommendation.
 
 The governing rule *a model is never evidence*, together with the design discipline of claim-level provenance, inspectable authority dimensions, inspectable PHI/data-plane state and fail-closed behaviour on high-consequence claims, is a deliberate architectural match for that condition.
 
-This alignment is a design posture of the north star. It is not a TGA determination, an exemption entitlement, or a representation that any current or future build will qualify. Any such determination would be product-specific, release-time and made by the TGA.
+This alignment is a design posture of the north star. It is not a TGA determination, an exemption entitlement, or a representation that any current or future build will qualify. Exempt CDSS is a sponsor-notification regime, not a TGA-approval one: per TGA guidance, sponsors must notify the TGA within 20 working days of supplying qualifying exempt CDSS, and "provided we are notified, there is no need for an approval from the TGA." A product-specific regulatory assessment (device status, exemption qualification, applicable notification and essential-principles obligations) remains the sponsor's responsibility at release time.
 
 ## Australian-first, globally extensible
 
@@ -68,7 +68,7 @@ The architecture must remain globally extensible to trusted international eviden
 
 Jurisdiction must remain explicit. International evidence may inform an Australian user, but foreign regulatory status, labelling, recommendations or policy must never be silently presented as Australian authority.
 
-> **Current implementation state (19 December 2026).** No Australian regulatory, subsidy or terminology authority has been wired into the live source layer. The connected sources are PubMed (international literature index) and ClinicalTrials.gov (US-hosted trial registry). The deny-by-default source policy (`policies/source-policy-v0.1.yaml`) requires TGA for `au_regulatory_status` and PBS for `au_subsidy_status` and currently abstains on both because those adapters do not exist. The evidence-authority policy (`policies/evidence-authority-v0.2.yaml`) additionally denies any attempt to render an `AU_REGULATORY_APPROVAL` claim from PubMed or ClinicalTrials.gov. The Australian-first north-star direction is therefore intact as policy, enforced as abstention, and currently not delivered as a connected source.
+> **Current implementation state (19 December 2026).** No Australian regulatory, subsidy or terminology authority has been wired into the live source layer. The connected sources are PubMed (international literature index) and ClinicalTrials.gov (US-hosted trial registry). The deny-by-default source policy (`policies/source-policy-v0.1.yaml`) declares TGA as the required source for `au_regulatory_status` and PBS for `au_subsidy_status`. Today's runtime abstention on regulatory and subsidy claims is produced by `qualify_source()` rejecting any plan that lists `regulator` as a required source class (no connector is admitted for that class); it does not itself read the AU-specific policy entries, which are declared policy that becomes load-bearing once a regulator connector is added. The evidence-authority policy (`policies/evidence-authority-v0.2.yaml`) also denies any attempt to render an `AU_REGULATORY_APPROVAL` claim from PubMed or ClinicalTrials.gov. The Australian-first north-star direction is therefore intact as declared policy, surfaced today as abstention, and not yet delivered as a connected source.
 
 ## Product, not chatbot
 

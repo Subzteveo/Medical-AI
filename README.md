@@ -70,7 +70,7 @@ The product direction is Australian-first (see [`project_docs/NORTH_STAR.md`](pr
 | Jurisdiction cues in UI | yes (Sources tab flags that PubMed listing says nothing about Australian applicability) | Full jurisdiction-tagged routing |
 | User modes | student / clinician-research / researcher (presentation only; not credential checks) | — |
 
-The policies that enforce the "fail-closed" rows above are [`policies/source-policy-v0.1.yaml`](policies/source-policy-v0.1.yaml) (TGA required for `au_regulatory_status`, abstains if not connected) and [`policies/evidence-authority-v0.2.yaml`](policies/evidence-authority-v0.2.yaml) (denies `AU_REGULATORY_APPROVAL` claims from PubMed or ClinicalTrials.gov — wrong regulator for the claim).
+The fail-closed outcome above is produced by the runtime refusing to admit any plan that requires a regulator source class (`REGULATORY_SOURCE_REQUIRED` in `src/medical_ai/source_policy.py`'s `qualify_source()`) in combination with there being no approved regulator connector today. The AU-specific entries in [`policies/source-policy-v0.1.yaml`](policies/source-policy-v0.1.yaml) and the `AU_REGULATORY_APPROVAL` deny rules in [`policies/evidence-authority-v0.2.yaml`](policies/evidence-authority-v0.2.yaml) are declared policy — load-bearing when a regulator connector is added, not themselves driving today's runtime refusal.
 
 See these documents for the current authoritative position:
 
@@ -292,7 +292,7 @@ Medical AI does not try to replace the references Australian clinicians already 
 
 ### 1 November 2026 CDSS exemption alignment
 
-The 1 November 2026 amendment to the TGA's clinical-decision-support exemption (Therapeutic Goods Legislation Amendment (2026 Measures No. 1) Regulations 2026, F2026L01167) tightened the exemption around a new condition: decision-support software may exempt only if it "displays the clinical practice guidelines, calculations or logic used so a health professional can readily interpret and verify" each recommendation.
+The 1 November 2026 amendment to the TGA's clinical-decision-support exemption (Therapeutic Goods Legislation Amendment (2026 Measures No. 1) Regulations 2026, F2026L01167) clarified the existing CDSS exemption criteria — the TGA's own announcement states the amendments "do not change the scope of the CDSS exemption or introduce new regulatory requirements." The clarified criteria include that decision-support software is exempt only if it "displays the clinical practice guidelines, calculations or logic used so a health professional can readily interpret and verify" each recommendation.
 
 Medical AI's governing rule **a model is never evidence** and its design discipline of claim-level provenance, inspectable authority dimensions, inspectable PHI/data-plane state and fail-closed on high-consequence claims are a deliberate architectural match for that condition. This is a design posture, not a TGA determination.
 
