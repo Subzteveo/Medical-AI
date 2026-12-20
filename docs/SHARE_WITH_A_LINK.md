@@ -1,9 +1,6 @@
 # Share Medical AI with a link
 
-**Status: proposed. Nothing described here has been set up or put online.** Following
-these steps puts a copy of the app on the internet behind invitation codes. Doing that is
-an owner decision, and this project's own records still list pilot and public release as
-NO-GO. The app is for research and learning only and gives no personal medical advice.
+**Status: an existing Render deployment is recorded; release and hosting approval are not established by this guide.** As checked on 21 December 2026, the connected Render workspace reported one Singapore-hosted Medical AI service as not suspended, with its last deployment marked live at commit `61a7185484e06434c71ea12f2d2e9fb6f85ce58a` (19 December 2026); a separate Medical AI service was user-suspended. Automatic code deployment was off. This is a Render control-plane observation, **not** an independent browser sign-in test, evidence of hosting/privacy authorisation, or approval to invite users. The owner must reconcile those decisions and the existing deployment before proceeding. The pilot and public release gates remain **NO-GO**. The steps below describe a possible owner-authorised setup or change, not an approved release. The app is for research and learning only and gives no personal medical advice.
 Its medical-device classification and any exemption remain unresolved.
 
 **Hosting gate:** the Blueprint places the application and its session and trace
@@ -103,8 +100,6 @@ in the Render setting.
 
 See [TESTER_GUIDE.md](TESTER_GUIDE.md) for the longer version.
 
-## Not yet tried
+## Checks still unverified
 
-This setup has not been run on Render. These are unproven until the first deploy: that
-Render runs the image as its built-in user so the app can write its two database files,
-how Render passes visitor addresses to the sign-in limit, and the wake-up time.
+A Render deployment exists, but the evidence recorded in this guide does **not** establish end-to-end invitation login, deployed database writeability, how Render forwards visitor addresses for sign-in rate limiting, or cold-start/wake-up behaviour. Render's `live` deployment status is not a substitute for those checks. Do not invite testers, expand access, or represent the service as released without the applicable approvals and acceptance evidence.
