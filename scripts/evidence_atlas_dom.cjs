@@ -291,6 +291,50 @@ async function run() {
       }
     } catch (error) { failures.push('MEDAI-UX-003 ' + test.name + ': ' + error.message); }
   }
+  // MEDAI-UX-005: invalid required trace metadata is an unchecked response,
+  // not an empty retrieval or a supported finding. Keep every display surface closed.
+  const badActivityMetadata = [
+    ['missing connectors', d => { delete d.trace.connectors_used; }],
+    ['null connectors', d => { d.trace.connectors_used = null; }],
+    ['scalar connectors', d => { d.trace.connectors_used = 'pubmed-eutils'; }],
+    ['mixed connectors', d => { d.trace.connectors_used = ['pubmed-eutils', 7]; }],
+    ['missing safety flags', d => { delete d.trace.safety_flags; }],
+    ['scalar safety flags', d => { d.trace.safety_flags = 'RETRIEVAL_NO_RESULTS'; }],
+    ['mixed safety flags', d => { d.trace.safety_flags = ['RETRIEVAL_NO_RESULTS', null]; }],
+  ];
+  for (const [name, mutate] of badActivityMetadata) {
+    payload = structuredClone(supportedFixture);
+    mutate(payload);
+    document.getElementById('query-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+    await new Promise(resolve => setImmediate(resolve));
+    try {
+      assert.equal(document.getElementById('submit').disabled, false, 'form did not recover');
+      assert.equal(document.getElementById('result').hidden, false, 'unchecked response explanation not shown');
+      assert.equal(document.getElementById('state-code').textContent, 'We could not check the source details');
+      assert.equal(document.getElementById('search-activity').hidden, false);
+      for (const id of ['activity-findings', 'activity-sources', 'activity-connector'])
+        assert.equal(document.getElementById(id).textContent, 'Not established', id);
+      assert.equal(document.getElementById('activity-retrieval').textContent, 'Unknown');
+      assert.equal(document.querySelectorAll('#answer .claim-text, #sources a, .passport').length, 0);
+      assert.equal(document.getElementById('result-record').hidden, true, 'export offered for unchecked response');
+      assert.ok(document.getElementById('trace').textContent.includes('More details are unavailable'));
+    } catch (error) { failures.push('MEDAI-UX-005 ' + name + ': ' + error.message); }
+  }
+  // A valid empty retrieval after bounded query truncation is not a complete search.
+  payload = structuredClone(fixtures.insufficient);
+  payload.trace.connectors_used = ['pubmed-eutils'];
+  payload.trace.safety_flags = ['RETRIEVAL_NO_RESULTS', 'RETRIEVAL_PARTS_TRUNCATED'];
+  document.getElementById('query-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+  await new Promise(resolve => setImmediate(resolve));
+  try {
+    assert.equal(document.getElementById('result').hidden, false);
+    assert.equal(document.getElementById('state-code').textContent, 'No matching research was found in the parts searched');
+    assert.equal(document.getElementById('activity-retrieval').textContent, 'No matching records in the parts searched; search incomplete');
+    assert.ok(document.getElementById('answer').textContent.includes('Only part of the question was searched'));
+    assert.equal(document.getElementById('activity-findings').textContent, '0');
+    assert.equal(document.getElementById('activity-sources').textContent, '0');
+    assert.equal(document.querySelectorAll('#answer .claim-text, #sources a, .passport').length, 0);
+  } catch (error) { failures.push('MEDAI-UX-005 truncated empty search: ' + error.message); }
   // A rate-limited search explains the wait and leaves the form usable.
   const okFetch = window.fetch;
   window.fetch = async () => ({ ok: false, status: 429, json: async () => ({ detail: 'Too many requests' }) });
