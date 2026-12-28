@@ -49,6 +49,7 @@ button[type=submit]{justify-self:start;background:var(--deep);color:white;border
 @media(min-width:761px){.layout{grid-template-columns:minmax(0,1fr) 240px}.workspace{grid-column:1;grid-row:1}.rail{grid-column:2;grid-row:1}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 
+.search-activity{margin:12px 0 18px;padding:12px 14px;border:1px solid var(--line);border-radius:9px}.search-activity h3{font-size:15px;margin:0 0 8px}.search-activity dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 14px;margin:0;font-size:13px}.search-activity dt{font-weight:750}.search-activity dd{margin:0;overflow-wrap:anywhere}@media(max-width:760px){.search-activity dl{grid-template-columns:1fr}.search-activity dd{margin-bottom:6px}}
 </style>
 </head>
 <body>
@@ -115,6 +116,15 @@ button[type=submit]{justify-self:start;background:var(--deep);color:white;border
     <div class="panel">
       <span class="eyebrow">Your result</span><h2 id="answer-heading" tabindex="-1">What we found</h2>
 <div id="state-banner" class="state" hidden><strong id="state-code"></strong><p id="state-next" hidden></p></div>
+      <section id="search-activity" class="search-activity" aria-labelledby="activity-heading" hidden>
+        <h3 id="activity-heading">Search activity</h3>
+        <dl>
+          <dt>Findings shown</dt><dd id="activity-findings"></dd>
+          <dt>Supporting sources</dt><dd id="activity-sources"></dd>
+          <dt>Connector recorded</dt><dd id="activity-connector"></dd>
+          <dt>Retrieval outcome</dt><dd id="activity-retrieval"></dd>
+        </dl>
+      </section>
       <div id="answer" class="answer"></div>
       <div class="notice" role="note" id="use-notice"><strong>For research and learning only.</strong> This tool is in development. It does not diagnose, recommend treatment, or replace professional medical judgement. Always read the original source. It has not been clinically validated, and no Australian medical-device approval or exemption has been established.</div>
     </div>
@@ -568,11 +578,37 @@ function renderBoundaries(data, integrity, sourceHold = false) {
   row('Not for treatment decisions', 'This version cannot verify doses, prescribe medicines or choose treatment for a patient.');
 }
 
+// These are delivered-output counts, not retrieval, quality or authority metrics.
+// Terminal traces can omit retrieved records. Never derive a retrieval count from IDs.
+function renderSearchActivity(data, integrity, noResults, sourceHold) {
+  const summary = document.getElementById('search-activity');
+  let connector = 'Not established', retrieval = 'Unknown';
+  if (integrity) {
+    const names = data.trace.connectors_used;
+    if (Array.isArray(names) && names.every(name => typeof name === 'string')) {
+      const labels = new Set(names.map(name =>
+        name === 'biomedical_literature' || name === 'pubmed-eutils' ? 'PubMed' :
+        name === 'clinical_trial_registry' || name === 'clinicaltrials-gov-v2' ? 'ClinicalTrials.gov' : 'Other source'
+      ));
+      connector = [...labels].join(', ') || 'No connector recorded';
+    }
+    retrieval = noResults ? 'No matching records reported' :
+      sourceHold ? 'Records found; total not reported' :
+      data.status === 'SOURCE_UNAVAILABLE' ? 'Incomplete or unknown' : 'Total not reported';
+  }
+  document.getElementById('activity-findings').textContent = integrity ? String(data.claims.length) : 'Not established';
+  document.getElementById('activity-sources').textContent = integrity ? String(data.sources.length) : 'Not established';
+  document.getElementById('activity-connector').textContent = connector;
+  document.getElementById('activity-retrieval').textContent = retrieval;
+  summary.hidden = false;
+}
+
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   submit.disabled = true;
   statusEl.textContent = 'Searching medical research…';
   result.hidden = true;
+  document.getElementById('search-activity').hidden = true;
   exportableResult = null;
   answer.textContent = '';
   sources.textContent = '';
@@ -684,6 +720,7 @@ form.addEventListener('submit', async (event) => {
     } else {
       appendText(trace, 'p', 'More details are unavailable because this result could not be checked.');
     }
+    renderSearchActivity(data, integrity, noResults, sourceHold);
     result.hidden = false;
     document.getElementById('answer-heading').focus?.();
   } catch (err) {
