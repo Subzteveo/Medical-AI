@@ -259,6 +259,10 @@ function validateResponse(data) {
     const em = recordMap(data.evidence_objects, 'evidence_id'), pm = recordMap(data.passages, 'passage_id');
     recordMap(data.citation_mappings, 'mapping_id');
     const dm = recordMap(data.influence_decisions, 'decision_id'), t = data.trace;
+    // Required trace metadata is consumed by both presentation surfaces.
+    // An unchecked shape must not reach claim display, search status or export.
+    requireIntegrity([t.connectors_used, t.safety_flags].every(
+      values => Array.isArray(values) && values.every(value => typeof value === 'string')));
     requireIntegrity(supported === (cm.size > 0) && t.final_status === data.status);
     requireIntegrity(sameIds(idSet(t.authorization_decision_ids), new Set(dm.keys())));
     const ts = idSet(t.source_ids), te = idSet(t.evidence_ids), tc = idSet(t.candidate_claim_ids);
@@ -580,7 +584,7 @@ function renderBoundaries(data, integrity, sourceHold = false) {
 
 // These are delivered-output counts, not retrieval, quality or authority metrics.
 // Terminal traces can omit retrieved records. Never derive a retrieval count from IDs.
-function renderSearchActivity(data, integrity, noResults, sourceHold) {
+function renderSearchActivity(data, integrity, noResults, sourceHold, truncated) {
   const summary = document.getElementById('search-activity');
   let connector = 'Not established', retrieval = 'Unknown';
   if (integrity) {
@@ -592,7 +596,9 @@ function renderSearchActivity(data, integrity, noResults, sourceHold) {
       ));
       connector = [...labels].join(', ') || 'No connector recorded';
     }
-    retrieval = noResults ? 'No matching records reported' :
+    retrieval = noResults ? (truncated
+      ? 'No matching records in the parts searched; search incomplete'
+      : 'No matching records reported') :
       sourceHold ? 'Records found; total not reported' :
       data.status === 'SOURCE_UNAVAILABLE' ? 'Incomplete or unknown' : 'Total not reported';
   }
@@ -633,7 +639,8 @@ form.addEventListener('submit', async (event) => {
     const noResults = integrity && data.status === 'EVIDENCE_INSUFFICIENT'
       && Array.isArray(data.trace.safety_flags) && data.trace.safety_flags.includes('RETRIEVAL_NO_RESULTS');
     const sourceHold = isSourceSafetyHold(data, integrity);
-    const stateTitle = noResults ? 'No matching research was found'
+    const truncated = integrity && data.trace.safety_flags.includes('RETRIEVAL_PARTS_TRUNCATED');
+    const stateTitle = noResults ? (truncated ? 'No matching research was found in the parts searched' : 'No matching research was found')
       : sourceHold ? sourceSafetyHold.headline : statusTitles[displayStatus];
     statusEl.textContent = stateTitle || 'Search finished';
     const state = document.getElementById('state-banner');
@@ -659,7 +666,9 @@ form.addEventListener('submit', async (event) => {
         INFLUENCE_DENIED: 'The required checks did not permit us to show a finding.'
       };
       appendText(answer, 'p', noResults
-        ? 'No matching research was found for this search. That does not mean no research exists. Try fewer words, or ask about one topic at a time.'
+        ? (truncated
+          ? 'Only part of the question was searched. No matching research was found in those parts. That does not mean no research exists. Ask about the remaining parts separately.'
+          : 'No matching research was found for this search. That does not mean no research exists. Try fewer words, or ask about one topic at a time.')
         : sourceHold ? sourceSafetyHold.explanation
         : descriptions[displayStatus] || 'No supported finding could be shown.');
       if (!integrity) appendText(answer, 'p', 'We could not check this result. No finding is shown. You can try the search again.');
@@ -720,7 +729,7 @@ form.addEventListener('submit', async (event) => {
     } else {
       appendText(trace, 'p', 'More details are unavailable because this result could not be checked.');
     }
-    renderSearchActivity(data, integrity, noResults, sourceHold);
+    renderSearchActivity(data, integrity, noResults, sourceHold, truncated);
     result.hidden = false;
     document.getElementById('answer-heading').focus?.();
   } catch (err) {
