@@ -238,6 +238,59 @@ async function run() {
   assert.equal(directoryCalls, 1, 'directory fetched again after a successful load');
   document.getElementById('tab-search').click();
   window.fetch = pageFetch;
+  // MEDAI-UX-003: report delivered output separately from retrieval, using only
+  // the already-returned response. A withheld or unchecked result is not an empty search.
+  const activityCases = [
+    { name: 'supported', fixture: supportedFixture, connector: 'pubmed-eutils', expectedConnector: 'PubMed',
+      retrieval: 'Total not reported' },
+    { name: 'empty retrieval', fixture: fixtures.insufficient, connector: 'pubmed-eutils', expectedConnector: 'PubMed',
+      retrieval: 'No matching records reported' },
+    { name: 'insufficient support without empty flag', fixture: fixtures.insufficient, connector: 'pubmed-eutils',
+      expectedConnector: 'PubMed', change: d => { d.trace.safety_flags = []; }, retrieval: 'Total not reported' },
+    { name: 'source-triggered D1 hold', fixture: fixtures.source_safety, connector: 'pubmed-eutils',
+      expectedConnector: 'PubMed', retrieval: 'Records found; total not reported' },
+    { name: 'question-level D1 hold', fixture: fixtures.high, connector: 'pubmed-eutils',
+      expectedConnector: 'PubMed', retrieval: 'Total not reported' },
+    { name: 'partial or failed retrieval', fixture: fixtures.insufficient, connector: 'pubmed-eutils',
+      expectedConnector: 'PubMed', change: d => {
+        d.status = d.trace.final_status = 'SOURCE_UNAVAILABLE';
+        d.trace.safety_flags = ['RETRIEVAL_PARTS_TRUNCATED'];
+      }, retrieval: 'Incomplete or unknown' },
+    { name: 'unavailable authority', fixture: fixtures.regulator, connector: null,
+      expectedConnector: 'No connector recorded', retrieval: 'Total not reported' },
+    { name: 'unknown connector label', fixture: supportedFixture, connector: 'synthetic-unknown-connector',
+      expectedConnector: 'Other source', retrieval: 'Total not reported' },
+    { name: 'invalid provenance', fixture: supportedFixture, connector: 'pubmed-eutils',
+      change: mutations.orphan, invalid: true, expectedConnector: 'Not established', retrieval: 'Unknown' },
+  ];
+  for (const test of activityCases) {
+    payload = structuredClone(test.fixture);
+    payload.trace.connectors_used = test.connector ? [test.connector] : [];
+    if (test.change) test.change(payload);
+    document.getElementById('query-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+    await new Promise(resolve => setImmediate(resolve));
+    try {
+      assert.equal(document.getElementById('result').hidden, false, 'result not shown');
+      const activity = document.getElementById('search-activity');
+      assert.ok(activity && !activity.hidden, 'search activity summary missing or hidden');
+      assert.equal(activity.querySelector('#activity-findings')?.textContent,
+        test.invalid ? 'Not established' : String(payload.claims.length), 'delivered findings count');
+      assert.equal(activity.querySelector('#activity-sources')?.textContent,
+        test.invalid ? 'Not established' : String(payload.sources.length), 'supporting sources count');
+      assert.equal(activity.querySelector('#activity-connector')?.textContent,
+        test.expectedConnector, 'recorded connector label');
+      assert.equal(activity.querySelector('#activity-retrieval')?.textContent,
+        test.retrieval, 'retrieval outcome must not be inferred from output counts');
+      assert.equal(activity.querySelectorAll('a, blockquote, .claim-text, .passport').length, 0,
+        'summary must not introduce medical content or new source links');
+      assert.equal(activity.textContent.includes('synthetic-unknown-connector'), false,
+        'raw unrecognised connector identifier exposed');
+      if (test.invalid || payload.claims.length === 0) {
+        assert.equal(document.querySelectorAll('#answer .claim-text, #sources a, .passport').length, 0,
+          'withheld medical content appeared');
+      }
+    } catch (error) { failures.push('MEDAI-UX-003 ' + test.name + ': ' + error.message); }
+  }
   // A rate-limited search explains the wait and leaves the form usable.
   const okFetch = window.fetch;
   window.fetch = async () => ({ ok: false, status: 429, json: async () => ({ detail: 'Too many requests' }) });
