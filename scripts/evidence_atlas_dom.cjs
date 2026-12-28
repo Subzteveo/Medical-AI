@@ -238,6 +238,103 @@ async function run() {
   assert.equal(directoryCalls, 1, 'directory fetched again after a successful load');
   document.getElementById('tab-search').click();
   window.fetch = pageFetch;
+  // MEDAI-UX-003: report delivered output separately from retrieval, using only
+  // the already-returned response. A withheld or unchecked result is not an empty search.
+  const activityCases = [
+    { name: 'supported', fixture: supportedFixture, connector: 'pubmed-eutils', expectedConnector: 'PubMed',
+      retrieval: 'Total not reported' },
+    { name: 'empty retrieval', fixture: fixtures.insufficient, connector: 'pubmed-eutils', expectedConnector: 'PubMed',
+      retrieval: 'No matching records reported' },
+    { name: 'insufficient support without empty flag', fixture: fixtures.insufficient, connector: 'pubmed-eutils',
+      expectedConnector: 'PubMed', change: d => { d.trace.safety_flags = []; }, retrieval: 'Total not reported' },
+    { name: 'source-triggered D1 hold', fixture: fixtures.source_safety, connector: 'pubmed-eutils',
+      expectedConnector: 'PubMed', retrieval: 'Records found; total not reported' },
+    { name: 'question-level D1 hold', fixture: fixtures.high, connector: 'pubmed-eutils',
+      expectedConnector: 'PubMed', retrieval: 'Total not reported' },
+    { name: 'partial or failed retrieval', fixture: fixtures.insufficient, connector: 'pubmed-eutils',
+      expectedConnector: 'PubMed', change: d => {
+        d.status = d.trace.final_status = 'SOURCE_UNAVAILABLE';
+        d.trace.safety_flags = ['RETRIEVAL_PARTS_TRUNCATED'];
+      }, retrieval: 'Incomplete or unknown' },
+    { name: 'unavailable authority', fixture: fixtures.regulator, connector: null,
+      expectedConnector: 'No connector recorded', retrieval: 'Total not reported' },
+    { name: 'unknown connector label', fixture: supportedFixture, connector: 'synthetic-unknown-connector',
+      expectedConnector: 'Other source', retrieval: 'Total not reported' },
+    { name: 'invalid provenance', fixture: supportedFixture, connector: 'pubmed-eutils',
+      change: mutations.orphan, invalid: true, expectedConnector: 'Not established', retrieval: 'Unknown' },
+  ];
+  for (const test of activityCases) {
+    payload = structuredClone(test.fixture);
+    payload.trace.connectors_used = test.connector ? [test.connector] : [];
+    if (test.change) test.change(payload);
+    document.getElementById('query-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+    await new Promise(resolve => setImmediate(resolve));
+    try {
+      assert.equal(document.getElementById('result').hidden, false, 'result not shown');
+      const activity = document.getElementById('search-activity');
+      assert.ok(activity && !activity.hidden, 'search activity summary missing or hidden');
+      assert.equal(activity.querySelector('#activity-findings')?.textContent,
+        test.invalid ? 'Not established' : String(payload.claims.length), 'delivered findings count');
+      assert.equal(activity.querySelector('#activity-sources')?.textContent,
+        test.invalid ? 'Not established' : String(payload.sources.length), 'supporting sources count');
+      assert.equal(activity.querySelector('#activity-connector')?.textContent,
+        test.expectedConnector, 'recorded connector label');
+      assert.equal(activity.querySelector('#activity-retrieval')?.textContent,
+        test.retrieval, 'retrieval outcome must not be inferred from output counts');
+      assert.equal(activity.querySelectorAll('a, blockquote, .claim-text, .passport').length, 0,
+        'summary must not introduce medical content or new source links');
+      assert.equal(activity.textContent.includes('synthetic-unknown-connector'), false,
+        'raw unrecognised connector identifier exposed');
+      if (test.invalid || payload.claims.length === 0) {
+        assert.equal(document.querySelectorAll('#answer .claim-text, #sources a, .passport').length, 0,
+          'withheld medical content appeared');
+      }
+    } catch (error) { failures.push('MEDAI-UX-003 ' + test.name + ': ' + error.message); }
+  }
+  // MEDAI-UX-005: invalid required trace metadata is an unchecked response,
+  // not an empty retrieval or a supported finding. Keep every display surface closed.
+  const badActivityMetadata = [
+    ['missing connectors', d => { delete d.trace.connectors_used; }],
+    ['null connectors', d => { d.trace.connectors_used = null; }],
+    ['scalar connectors', d => { d.trace.connectors_used = 'pubmed-eutils'; }],
+    ['mixed connectors', d => { d.trace.connectors_used = ['pubmed-eutils', 7]; }],
+    ['missing safety flags', d => { delete d.trace.safety_flags; }],
+    ['scalar safety flags', d => { d.trace.safety_flags = 'RETRIEVAL_NO_RESULTS'; }],
+    ['mixed safety flags', d => { d.trace.safety_flags = ['RETRIEVAL_NO_RESULTS', null]; }],
+  ];
+  for (const [name, mutate] of badActivityMetadata) {
+    payload = structuredClone(supportedFixture);
+    mutate(payload);
+    document.getElementById('query-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+    await new Promise(resolve => setImmediate(resolve));
+    try {
+      assert.equal(document.getElementById('submit').disabled, false, 'form did not recover');
+      assert.equal(document.getElementById('result').hidden, false, 'unchecked response explanation not shown');
+      assert.equal(document.getElementById('state-code').textContent, 'We could not check the source details');
+      assert.equal(document.getElementById('search-activity').hidden, false);
+      for (const id of ['activity-findings', 'activity-sources', 'activity-connector'])
+        assert.equal(document.getElementById(id).textContent, 'Not established', id);
+      assert.equal(document.getElementById('activity-retrieval').textContent, 'Unknown');
+      assert.equal(document.querySelectorAll('#answer .claim-text, #sources a, .passport').length, 0);
+      assert.equal(document.getElementById('result-record').hidden, true, 'export offered for unchecked response');
+      assert.ok(document.getElementById('trace').textContent.includes('More details are unavailable'));
+    } catch (error) { failures.push('MEDAI-UX-005 ' + name + ': ' + error.message); }
+  }
+  // A valid empty retrieval after bounded query truncation is not a complete search.
+  payload = structuredClone(fixtures.insufficient);
+  payload.trace.connectors_used = ['pubmed-eutils'];
+  payload.trace.safety_flags = ['RETRIEVAL_NO_RESULTS', 'RETRIEVAL_PARTS_TRUNCATED'];
+  document.getElementById('query-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+  await new Promise(resolve => setImmediate(resolve));
+  try {
+    assert.equal(document.getElementById('result').hidden, false);
+    assert.equal(document.getElementById('state-code').textContent, 'No matching research was found in the parts searched');
+    assert.equal(document.getElementById('activity-retrieval').textContent, 'No matching records in the parts searched; search incomplete');
+    assert.ok(document.getElementById('answer').textContent.includes('Only part of the question was searched'));
+    assert.equal(document.getElementById('activity-findings').textContent, '0');
+    assert.equal(document.getElementById('activity-sources').textContent, '0');
+    assert.equal(document.querySelectorAll('#answer .claim-text, #sources a, .passport').length, 0);
+  } catch (error) { failures.push('MEDAI-UX-005 truncated empty search: ' + error.message); }
   // A rate-limited search explains the wait and leaves the form usable.
   const okFetch = window.fetch;
   window.fetch = async () => ({ ok: false, status: 429, json: async () => ({ detail: 'Too many requests' }) });
